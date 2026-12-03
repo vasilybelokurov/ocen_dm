@@ -65,3 +65,20 @@ def test_too_few_stars_raises():
     base, keep, depth = _edr3_inputs()
     with pytest.raises(RingFitError, match="only"):
         measure_rings(base, keep, np.array([0.0, 10.0]), field_density_2d, depth)
+
+
+@needs_data
+def test_outer_rings_blinded_without_freeze(tmp_path):
+    from ocen_dm.kinematics.outer_gaia_dr4 import measure_rings
+    from ocen_dm.selection.dr4_outer import FreezeError, config_hash
+    from ocen_dm.selection.field_template import field_density_2d
+    import json
+
+    base, keep, depth = _edr3_inputs()
+    edges = np.array([1900.0, 2400.0, 3000.0])
+    with pytest.raises(FreezeError):
+        measure_rings(base, keep, edges, field_density_2d, depth)
+    cfg = {"a": 1}
+    (tmp_path / "freeze.json").write_text(json.dumps({"config_hash": config_hash({"a": 2})}))
+    with pytest.raises(FreezeError, match="hash"):
+        measure_rings(base, keep, edges, field_density_2d, depth, freeze=(tmp_path / "freeze.json", cfg))

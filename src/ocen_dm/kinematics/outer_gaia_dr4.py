@@ -29,7 +29,10 @@ from astropy.table import Table
 from .outer_gaia import R_NODES, _radial_nodes
 from .outer_profile import MemberSample, dispersion_2d
 
-__all__ = ["RingFitError", "RingSpec", "measure_rings", "SIGMA_MAX"]
+__all__ = ["RingFitError", "RingSpec", "measure_rings", "SIGMA_MAX", "INJECTION"]
+
+#: marker that a call fits injected (synthetic) stars; only injection code passes it (plan v3 blinding, N7)
+INJECTION = object()
 
 #: the production default upper bound on a cluster dispersion (mas/yr), dispersion_2d(sigma_max=1.2)
 SIGMA_MAX = 1.2
@@ -61,7 +64,8 @@ def _check(out: dict, ring: tuple[float, float], sigma_max: float) -> None:
 def measure_rings(sample: MemberSample, keep: np.ndarray, edges: np.ndarray,
                   template: Callable[..., Callable], depth_sd: Callable[[np.ndarray], np.ndarray],
                   min_stars: int = 25, sigma_max: float = SIGMA_MAX,
-                  match_err: np.ndarray | None = None) -> Table:
+                  match_err: np.ndarray | None = None, freeze: tuple | None = None,
+                  injection: object | None = None) -> Table:
     """Per-ring 2D mixture fits on ``sample[keep]``.
 
     Parameters
@@ -81,7 +85,17 @@ def measure_rings(sample: MemberSample, keep: np.ndarray, edges: np.ndarray,
         Per-star errors used ONLY to set the template's error ceiling (default: the sample's own
         mean projected error, as in production). The EDR3 -> DR4 bridge passes the EDR3 errors so
         that swapping the astrometry leaves the field template unchanged.
+    freeze : (path, config), optional
+        Required for real data when any edge lies beyond 2400 arcsec: the freeze file must record the hash of
+        ``config`` (selection.dr4_outer.require_freeze). Outer rings are blinded until then (plan v3).
+    injection : object, optional
+        Pass :data:`INJECTION` when fitting injected stars; it bypasses the freeze guard.
     """
+    from ..selection.dr4_outer import FROZEN_EDGE_ARCSEC, FreezeError, require_freeze
+    if float(np.max(edges)) > FROZEN_EDGE_ARCSEC and injection is not INJECTION:
+        if freeze is None:
+            raise FreezeError("rings beyond 2400 arcsec on real data need freeze=(path, config)")
+        require_freeze(*freeze)
     err = 0.5 * (sample.err_r + sample.err_t)
     err_match = err if match_err is None else np.asarray(match_err, float)
     rows = []
