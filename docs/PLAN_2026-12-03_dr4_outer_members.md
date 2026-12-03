@@ -1,9 +1,56 @@
 # Plan (draft for adversarial review): cleaner omega Cen membership and an outer extension with Gaia DR4
 
-Status: v2 after adversarial round 1 (docs/reviews/adversary_dr4_outer_round1_20261203.md). NOT approved.
-v1 kept below the v2 section for the record.
+Status: v3 after adversarial rounds 1-2 (docs/reviews/adversary_dr4_outer_round{1,2}_20261203.md). NOT approved.
+v3 amends v2 (v2 text below stays valid where not amended); v1 kept for the record.
 
-## v2 (supersedes v1 where they differ)
+## v3 amendments (round 2)
+
+Field
+- F1 server annulus extended to 2.0-4.5 deg (one table, one download; size estimated and EXPLAINed first). 3.0-4.5 deg
+  = template; 2.0-3.0 deg = test set only (tails densest there).
+- Tail mask: axis measured at 3-4.5 deg from the stream track / no-DM N-body (not the near-cluster 148 deg axis),
+  bipolar, half-width >= 45 deg; identical on rings and template.
+- F1 cleanliness test before freeze: |dmu| radial PM profile in F1 after S1-S3, on and off the track, plus a free
+  cluster-like fraction fitted in F1 and sector-by-sector counts within 0.6 mas/yr vs the template prediction.
+  Pre-registered tolerance: implied contaminating stars per target ring < the number that shifts sigma by
+  0.3 sigma_stat in V2 injections.
+- Explicit F(mu | b): the field PM density is modelled with a latitude dependence fitted jointly on F1 and the cone's
+  off-cluster PM sidebands, then evaluated at each ring's own b distribution; the template is also reweighted to the
+  ring's (G, colour) distribution after S1-S3 (covers the sky-dependent ceiling G limit).
+- V1 (runnable): (i) 1-2 deg cone PM sidebands and 2-3 deg F1 test set predicted by the 3-4.5 deg model;
+  (ii) in-ring PM control windows at the cluster's offset from the field centroid -- the binding gate (chi^2 across
+  rings, 3 sigma per ring).
+
+Selection
+- S3: dereddening with SF11 (0.86 x SFD; arXiv:1012.4804) and colour-dependent BP-RP/G coefficients (SFD map local;
+  DR4 ebv is SFD, so no separate fallback). Window = ridge(G) +- N x width(G) (+ reddening spread), ridge and width
+  fitted per G bin to the background-subtracted 0.45-0.67 deg CMD; N frozen; member loss measured in V2.
+
+Estimator / validation
+- f_c(r) exponent fixed from CMD-selected counts (velocity-blind), not fitted.
+- V4 ladder, one change at a time: F1 template -> + b/(G,colour) reweighting -> S1 -> S2 -> S3 -> f_c(r). Delta_pred from
+  V2 with the pre-registered velocity family = no-DM N-body velocities (Gaussian and winged as reported variants).
+- k_PM scaling in V2 reported, not gated (bias ~0.002 under the 0.091 ceiling).
+- Blinding: injections through a separate entry point with a signed marker; one pre-registered contrast window
+  (|dmu| < 1 mas/yr).
+
+Forecasts with S1 applied (referee B, measured excess within 1 mas/yr; field in window):
+  2400-3000" 400+-20 (~14); 3000-3700" 161+-14 (~20); 3700-4500" 76+-11 (~29); 4500-5500" 29+-11 (~44).
+  Expected: 2400-3000" and 3000-3700" robust; 3700-4500" marginal (sigma_stat ~0.02); 4500-5500" pre-registered as
+  expected to be dropped. Rings beyond 0.95 deg: reported only (D2 default).
+
+P0
+- DR4 P0 with F1 (and F1 reweighted to the rings' b) is the baseline diagnostic.
+- EDR3 P0 needs a gaia_dr3 3-4.5 deg far field with the EDR3 template cuts (second server table, D5); without it the
+  EDR3 result is labelled indicative only.
+
+Decisions for the user (replaces the v2 list): D1 hard CMD window (recommended); D2 rings beyond 0.95 deg reported
+only (recommended); D3 server-side DR4 2.0-4.5 deg annulus (estimate ~2-2.5 M rows after cuts, ~400-500 MB; sized
+before running); D4 what to do with existing products if P0 shifts > 1 sigma_stat; D5 gaia_dr3 3-4.5 deg far field for
+the EDR3 P0.
+
+## v2 (after round 1)
+
 
 ### What round 1 established (numbers verified by the lead author where marked)
 - **The field-template annuli contain cluster/tail stars.** Q_DR4, G < 20.5, density within 1 mas/yr of the
