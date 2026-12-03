@@ -60,7 +60,8 @@ def _check(out: dict, ring: tuple[float, float], sigma_max: float) -> None:
 
 def measure_rings(sample: MemberSample, keep: np.ndarray, edges: np.ndarray,
                   template: Callable[..., Callable], depth_sd: Callable[[np.ndarray], np.ndarray],
-                  min_stars: int = 25, sigma_max: float = SIGMA_MAX) -> Table:
+                  min_stars: int = 25, sigma_max: float = SIGMA_MAX,
+                  match_err: np.ndarray | None = None) -> Table:
     """Per-ring 2D mixture fits on ``sample[keep]``.
 
     Parameters
@@ -75,9 +76,14 @@ def measure_rings(sample: MemberSample, keep: np.ndarray, edges: np.ndarray,
         ``template(err_max=..., g_range=...)`` returning a field density in absolute PM with the
         attribute ``selection_matched``; an unmatched template raises.
     depth_sd : callable
-        Radius (pc is the caller's business: it receives arcsec) -> line-of-sight depth PM sd.
+        Radius in arcsec -> line-of-sight depth PM sd (mas/yr).
+    match_err : array, optional
+        Per-star errors used ONLY to set the template's error ceiling (default: the sample's own
+        mean projected error, as in production). The EDR3 -> DR4 bridge passes the EDR3 errors so
+        that swapping the astrometry leaves the field template unchanged.
     """
     err = 0.5 * (sample.err_r + sample.err_t)
+    err_match = err if match_err is None else np.asarray(match_err, float)
     rows = []
     for lo, hi in zip(edges[:-1], edges[1:]):
         m = keep & (sample.r_arcsec >= lo) & (sample.r_arcsec < hi)
@@ -85,7 +91,7 @@ def measure_rings(sample: MemberSample, keep: np.ndarray, edges: np.ndarray,
         if n < min_stars:
             raise RingFitError(f"ring {lo:.0f}-{hi:.0f}: only {n} stars")
         gm = sample.g_mag[m]
-        dens = template(err_max=float(np.max(err[m])), g_range=(float(np.min(gm)) - 0.5, float(np.max(gm)) + 0.5))
+        dens = template(err_max=float(np.max(err_match[m])), g_range=(float(np.min(gm)) - 0.5, float(np.max(gm)) + 0.5))
         if not getattr(dens, "selection_matched", False):
             raise RingFitError(f"ring {lo:.0f}-{hi:.0f}: field template not selection-matched "
                                f"({getattr(dens, 'n_matched', '?')} matched stars)")
