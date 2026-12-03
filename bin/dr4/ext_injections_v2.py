@@ -16,6 +16,10 @@ Cases
   G10  truth sigma_R = sigma_T = 0.10 mas/yr      G14  0.14 mas/yr
   F    field drawn from the held-out 2.0-3.0 deg annulus (S2+S3, tail-masked; sampled with latitude weights to the ring's
        field mean db), fitted with the FULL 3-4.5 deg reweighted template
+  N    no-DM N-body cluster stars (bin/dr4/nbody_to_sky.py output): Nc particles of the ring drawn WITHOUT
+       replacement, their own positions and residual PMs (depth included through their true distances, so no extra
+       depth noise), donor errors; truth = the observed (real-data) sigma -> posterior-predictive fraction
+  B0x  B0 on 3700-4500" and 4500-5500" only (pull-s.d. scale-up), independent seeds
   C10  B0 + 10 extra stars at the cluster PM with sd 0.6 mas/yr (donor errors)   C20  + 20
 Not here: asymmetric intervals (dispersion_2d returns the half-width only), N-body case (needs the 6D placement step).
 
@@ -49,7 +53,7 @@ OUT = project_root() / "results" / "dr4" / "ext"
 INJ = OUT / "inj2"
 RINGS = [(2400.0, 3000.0), (3000.0, 3700.0), (3700.0, 4500.0), (4500.0, 5500.0)]
 CASE_RINGS = {"B0": RINGS}
-CASES = ("B0", "G10", "G14", "F", "C10", "C20")
+CASES = ("B0", "G10", "G14", "F", "C10", "C20", "B0x", "N")   # B0x = B0 on the two outer rings only (scale-up)
 
 
 def setup():
@@ -75,7 +79,9 @@ def setup():
     fit = Table.read(OUT / "rings_ext_A_b.ecsv")
     tr = _composite_tracer(D)
     depth = lambda rr: depth_dispersion(tr, rr * D * 1e3 / 206264.806, float(np.hypot(*mu)), D)
-    return s, keep, tmpl, held, fit, depth
+    from ocen_dm.paths import processed_dir
+    nb = dict(np.load(processed_dir() / "dr4" / "nbody_A_nodm_sky.npz"))
+    return s, keep, tmpl, held, fit, depth, nb
 
 
 def ring_field_db(s, keep, lo, hi):
@@ -107,7 +113,7 @@ def correlated_noise(ea, ed, rho, rng):
 
 
 def realisation(case, ctx, row, lo, hi, rng):
-    s, keep, tmpl, held, fit, depth = ctx
+    s, keep, tmpl, held, fit, depth = ctx[:6]
     idx = np.flatnonzero(keep & (s.r_arcsec >= lo) & (s.r_arcsec < hi))
     N = len(idx); Nc = int(round(row["n_cluster"])); Nf = N - Nc
     err = 0.5 * (s.err_r + s.err_t)
@@ -143,14 +149,31 @@ def realisation(case, ctx, row, lo, hi, rng):
     ta = cp * vr - sp_ * vt; td = sp_ * vr + cp * vt
     zd = depth(s.r_arcsec[pc]) * rng.normal(size=len(pc))           # LOS depth along mu_sys
     ta = ta + zd * mu_hat[0]; td = td + zd * mu_hat[1]
+    if case == "N":                                                    # replace the Gaussian cluster by N-body particles
+        nb = ctx[6]; inr = np.flatnonzero((nb["r_arcsec"] >= lo) & (nb["r_arcsec"] < hi))
+        kk = rng.choice(inr, Nc, replace=False)
+        ta, td = nb["res_a"][kk], nb["res_d"][kk]
+        r_p, phi_p = nb["r_arcsec"][kk], nb["phi"][kk]
+        from ocen_dm.cluster import OCEN_VSYS_KMS
+        from ocen_dm.kinematics.perspective import systemic_pm_field, systemic_velocity_vector
+        xs = r_p / 3600 * np.sin(phi_p); ys = r_p / 3600 * np.cos(phi_p)
+        vsys = systemic_velocity_vector(OCEN_RA, OCEN_DEC, s.mu_sys[0], s.mu_sys[1], OCEN_VSYS_KMS, D)
+        sa_p, sd_p = systemic_pm_field(OCEN_RA + xs / np.cos(np.radians(OCEN_DEC)), OCEN_DEC + ys, vsys, D)
+        ea, ed, rho = ea[:Nc], ed[:Nc], rho[:Nc]
     na, nd = correlated_noise(ea, ed, rho, rng)
     oa, od = ta + na, td + nd
-    pos = np.concatenate([pf, pc]); a = np.concatenate([fa, oa]); d = np.concatenate([fd, od])
+    a = np.concatenate([fa, oa]); d = np.concatenate([fd, od])
     eA = np.concatenate([fe, ea]); eD = np.concatenate([fe, ed]); R_ = np.concatenate([np.zeros(Nf), rho])
-    phi = s.phi[pos]; mr, mt, er, et = project(a, d, eA, eD, R_, phi)
-    gm = np.concatenate([np.asarray(src["g_mag"])[kf], s.g_mag[dn]]); n = len(pos)
-    smp = MemberSample(s.r_arcsec[pos], mr, mt, er, et, np.full(n, np.nan), gm, np.zeros(n, int), phi,
-                       mu_a=a, mu_d=d, err_a=eA, err_d=eD, err_corr=R_, sys_a=s.sys_a[pos], sys_d=s.sys_d[pos],
+    if case == "N":
+        rr_ = np.concatenate([s.r_arcsec[pf], r_p]); phi = np.concatenate([s.phi[pf], phi_p])
+        sa_ = np.concatenate([s.sys_a[pf], sa_p]); sd_ = np.concatenate([s.sys_d[pf], sd_p])
+        gm = np.concatenate([np.asarray(src["g_mag"])[kf], s.g_mag[dn[:Nc]]])
+    else:
+        pos = np.concatenate([pf, pc]); rr_ = s.r_arcsec[pos]; phi = s.phi[pos]; sa_ = s.sys_a[pos]; sd_ = s.sys_d[pos]
+        gm = np.concatenate([np.asarray(src["g_mag"])[kf], s.g_mag[dn]])
+    mr, mt, er, et = project(a, d, eA, eD, R_, phi); n = len(a)
+    smp = MemberSample(rr_, mr, mt, er, et, np.full(n, np.nan), gm, np.zeros(n, int), phi,
+                       mu_a=a, mu_d=d, err_a=eA, err_d=eD, err_corr=R_, sys_a=sa_, sys_d=sd_,
                        mu_sys=s.mu_sys, exact=True)
     tf = T_fit.copy(); tf["weight"] = tilt(np.asarray(tf["db"]), target)
     fn = lambda **kw: field_density_2d(table=tf, r_min_arcsec=0.0, **kw)
@@ -162,7 +185,7 @@ def run(case, nreal, shard, nshard):
     INJ.mkdir(parents=True, exist_ok=True)
     ctx = setup(); fit = ctx[4]
     rows = {(r["r_lower"], r["r_upper"]): r for r in fit}
-    rings = RINGS if case == "B0" else RINGS[:3]
+    rings = RINGS if case in ("B0", "N") else (RINGS[2:] if case == "B0x" else RINGS[:3])
     recs = []; t0 = time.time()
     for k in range(shard, nreal, nshard):
         for j, (lo, hi) in enumerate(RINGS):
@@ -199,12 +222,13 @@ def collect():
                 d = {"n": int(len(Q)), "fail": float(1 - ok.mean()), "truth": float(tr), "mean": float(v.mean()),
                      "bias": float(v.mean() - tr), "bias_err": float(v.std() / np.sqrt(len(v))),
                      "bias_sig": float((v.mean() - tr) / np.median(e)), "pull_sd": float(pull.std()),
-                     "pull_sd_err": float(pull.std() / np.sqrt(2 * len(v))), "cov68": float(np.mean(np.abs(pull) < 1))}
+                     "pull_sd_err": float(pull.std() / np.sqrt(2 * len(v))), "cov68": float(np.mean(np.abs(pull) < 1)),
+                     "frac_ge_truth": float(np.mean(v >= tr)), "p16_50_84": np.percentile(v, [16, 50, 84]).round(4).tolist()}
                 summ[case].setdefault(f"{lo:.0f}-{hi:.0f}", {})[comp] = d
                 a.errorbar(0.5 * (lo + hi), d["bias_sig"], d["bias_err"] / np.median(e), fmt="o", color=f"C{j}")
                 print(f"{case:>4} {lo:.0f}-{hi:.0f} {comp}: n {d['n']} fail {d['fail']:.2f} truth {tr:.3f} mean {d['mean']:.3f}"
                       f" bias {d['bias']:+.4f}+-{d['bias_err']:.4f} ({d['bias_sig']:+.2f} sig) pull sd {d['pull_sd']:.2f}+-{d['pull_sd_err']:.2f}"
-                      f" cov68 {d['cov68']:.2f}")
+                      f" cov68 {d['cov68']:.2f}" + (f" | N-body: recovered 16/50/84 {d['p16_50_84']}, P(>= observed) {d['frac_ge_truth']:.2f}" if case == "N" else ""))
             a.axhspan(-0.3, 0.3, color="0.9"); a.axhline(0, color="k", lw=0.5)
             a.set_title(f"{case}: bias / sigma_stat, sigma_{comp}", fontsize=9); a.set_xlabel("R [arcsec]")
     fig.tight_layout(); fig.savefig(project_root() / "plots" / "dr4_ext_inj2.png", dpi=100)
