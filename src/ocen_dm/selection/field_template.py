@@ -174,7 +174,11 @@ def field_density_2d(table: Table | None = None, bw: float = 0.15, step: float =
         d = d + np.asarray(t["sys_d"], float)[keep]
     edges = np.arange(-vmax, vmax + step, step)
     centres = 0.5 * (edges[1:] + edges[:-1])
-    h, _, _ = np.histogram2d(a, d, bins=[edges, edges])
+    # optional per-star weights (column "weight"), e.g. to match the template's sky distribution to the target ring's
+    # (DR4 outer plan: the field PM density at the cluster locus depends on Galactic latitude). Absent -> unweighted,
+    # identical to the production behaviour.
+    w = np.asarray(t["weight"], float)[keep] if "weight" in t.colnames else None
+    h, _, _ = np.histogram2d(a, d, bins=[edges, edges], weights=w)
     dens = gaussian_filter(h, bw / step, mode="constant")
     dens /= max(dens.sum() * step * step, 1e-300)
     floor = 1e-12
