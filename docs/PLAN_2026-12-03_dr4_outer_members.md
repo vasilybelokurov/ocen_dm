@@ -3,6 +3,11 @@
 Status: v3 after adversarial rounds 1-2 (docs/reviews/adversary_dr4_outer_round{1,2}_20261203.md). NOT approved.
 v3 amends v2 (v2 text below stays valid where not amended); v1 kept for the record.
 
+User decisions (2026-12-03): D1 start with the hard CMD window; D2 rings beyond 0.95 deg ALLOWED into the likelihood
+(with the out-of-equilibrium flag carried); D3 approved (built: vasily.ocen_dr4_far, 2,500,041 rows); D4 keep every
+product, compare and discuss; D5 DR3 far field approved (built: vasily.ocen_dr3_far, 1,386,945 rows). Any decision
+that arises from the checks is discussed with the user before it is taken.
+
 ## v3 amendments (round 2)
 
 Field
