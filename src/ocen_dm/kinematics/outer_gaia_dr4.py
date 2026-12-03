@@ -1,0 +1,105 @@
+"""Gaia DR4 outer proper-motion dispersions: the production ring estimator, release-agnostic.
+
+Plan: docs/PLAN_2026-12-03_dr4_members.md (v2). The EDR3 product (:mod:`.outer_gaia`) is left
+untouched; this module reuses its estimator (:func:`.outer_profile.dispersion_2d`) and radial
+nodes, and differs only where the reviews of 2026-12-03 asked it to:
+
+* it never writes an EDR3 path (outputs go to ``data/processed/dr4/`` and ``results/dr4/``);
+* it **fails loudly** instead of falling back silently: a field template that could not be
+  matched to the ring's selection, a fit sitting at the dispersion bound, a fit left at the
+  multistart default (every start rejected), and a profile interval that does not bracket the
+  best fit all raise :class:`RingFitError`;
+* the mean motions and field fraction are stored for the error model that produced the
+  dispersions (raw errors), not averaged across error models;
+* there is no eta variant (VB21's density-dependent inflation is an EDR3 calibration built on
+  their ``source_density`` column).
+
+Membership is fitted inside each ring, exactly as in production: no membership catalogue gates
+the stars entering the fit.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+import numpy as np
+from astropy.table import Table
+
+from .outer_gaia import R_NODES, _radial_nodes
+from .outer_profile import MemberSample, dispersion_2d
+
+__all__ = ["RingFitError", "RingSpec", "measure_rings", "SIGMA_MAX"]
+
+#: the production default upper bound on a cluster dispersion (mas/yr), dispersion_2d(sigma_max=1.2)
+SIGMA_MAX = 1.2
+
+
+class RingFitError(RuntimeError):
+    """A ring measurement that must not be published."""
+
+
+@dataclass(frozen=True)
+class RingSpec:
+    lo: float
+    hi: float
+
+
+def _check(out: dict, ring: tuple[float, float], sigma_max: float) -> None:
+    lo, hi = ring
+    sr, st = out["sigma_r"], out["sigma_t"]
+    if out["at_bound"]:
+        raise RingFitError(f"ring {lo:.0f}-{hi:.0f}: dispersion at bound ({sr:.3f}, {st:.3f})")
+    if np.isclose(sr, sigma_max / 3) and np.isclose(st, sigma_max / 3):
+        raise RingFitError(f"ring {lo:.0f}-{hi:.0f}: every multistart rejected (default solution kept)")
+    for c in ("r", "t"):
+        s, e = out[f"sigma_{c}"], out[f"sigma_{c}_err"]
+        if not (np.isfinite(s) and np.isfinite(e) and e > 0):
+            raise RingFitError(f"ring {lo:.0f}-{hi:.0f}: sigma_{c} interval not finite/positive ({s}, {e})")
+
+
+def measure_rings(sample: MemberSample, keep: np.ndarray, edges: np.ndarray,
+                  template: Callable[..., Callable], depth_sd: Callable[[np.ndarray], np.ndarray],
+                  min_stars: int = 25, sigma_max: float = SIGMA_MAX) -> Table:
+    """Per-ring 2D mixture fits on ``sample[keep]``.
+
+    Parameters
+    ----------
+    sample : MemberSample
+        Stars with residual PMs (systemic field removed star by star) and error covariance.
+    keep : bool array
+        The selection (quality, error ceiling); frozen by the caller.
+    edges : array
+        Ring edges in arcsec.
+    template : callable
+        ``template(err_max=..., g_range=...)`` returning a field density in absolute PM with the
+        attribute ``selection_matched``; an unmatched template raises.
+    depth_sd : callable
+        Radius (pc is the caller's business: it receives arcsec) -> line-of-sight depth PM sd.
+    """
+    err = 0.5 * (sample.err_r + sample.err_t)
+    rows = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = keep & (sample.r_arcsec >= lo) & (sample.r_arcsec < hi)
+        n = int(m.sum())
+        if n < min_stars:
+            raise RingFitError(f"ring {lo:.0f}-{hi:.0f}: only {n} stars")
+        gm = sample.g_mag[m]
+        dens = template(err_max=float(np.max(err[m])), g_range=(float(np.min(gm)) - 0.5, float(np.max(gm)) + 0.5))
+        if not getattr(dens, "selection_matched", False):
+            raise RingFitError(f"ring {lo:.0f}-{hi:.0f}: field template not selection-matched "
+                               f"({getattr(dens, 'n_matched', '?')} matched stars)")
+        sd = depth_sd(sample.r_arcsec[m])
+        out = dispersion_2d(sample, m, dens, depth_var=sd ** 2, field_at=sample.absolute_pm, sigma_max=sigma_max)
+        _check(out, (lo, hi), sigma_max)
+        nodes = _radial_nodes(sample.r_arcsec[m], out["p_member"])
+        rows.append((lo, float(np.median(sample.r_arcsec[m])), hi, n,
+                     float(out["sigma"]), float(out["sigma_err"]),
+                     out["sigma_r"], out["sigma_r_err"], out["sigma_t"], out["sigma_t_err"],
+                     out["mean_r"], out["mean_t"], 0.5 * (out["mean_r"] ** 2 + out["mean_t"] ** 2),
+                     out["f"], out["n_cluster"], float(np.median(gm)), float(np.median(err[m])),
+                     int(dens.n_template), *nodes))
+    return Table(rows=rows, names=(
+        "r_lower", "r_median", "r_upper", "n_stars", "sigma_pm", "sigma_pm_err",
+        "sigma_pmr", "sigma_pmr_err", "sigma_pmt", "sigma_pmt_err", "mean_pmr", "mean_pmt", "streaming2",
+        "f_field", "n_cluster", "median_g", "median_err", "n_template", *[f"r_node{i}" for i in range(R_NODES)]))
