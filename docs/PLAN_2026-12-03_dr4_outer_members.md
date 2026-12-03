@@ -1,6 +1,84 @@
 # Plan (draft for adversarial review): cleaner omega Cen membership and an outer extension with Gaia DR4
 
-Status: v1, 2026-12-03. NOT approved, nothing run beyond the measurements quoted in section 2.
+Status: v2 after adversarial round 1 (docs/reviews/adversary_dr4_outer_round1_20261203.md). NOT approved.
+v1 kept below the v2 section for the record.
+
+## v2 (supersedes v1 where they differ)
+
+### What round 1 established (numbers verified by the lead author where marked)
+- **The field-template annuli contain cluster/tail stars.** Q_DR4, G < 20.5, density within 1 mas/yr of the
+  star-by-star systemic PM: 248+-11, 162+-8, 156+-9, 138+-8 per deg^2 at 1.0-1.3, 1.3-1.6, 1.6-1.8, 1.8-2.0 deg,
+  while a control window offset by 2.5 mas/yr is flat at 63-80 (verified). Concentrated along the tail axes (PA
+  90-135, 270-315 deg) but ~2x elsewhere. This affects the production EDR3 template (1.0-1.6 deg) and the approved
+  DR4 PM-only profile, not only this plan.
+- The 0.4 x sigma(R) error ceiling clamps to 0.091 mas/yr beyond 2400" (VB21 profile ends there): G <~ 19.2.
+- Faint PM errors look underestimated (inferred sigma rises with G; k ~1.1 at G 20-20.5, ~1.0 at 19.5-20).
+- The inner CMD is not the outskirt CMD (0.05-0.08 mag colour shift; blended BP/RP inside 0.25 deg; ebv 0.085-0.184
+  between sectors at 1.6-2.0 deg). DR4 [M/H] unusable for members. Parallax useful only at G < 19.
+- Jacobi radius: JOURNAL 2026-09-19 (AGAMA, McMillan17): 90 pc at pericentre = 0.95 deg, 185 pc at the present
+  position = 1.95 deg (verified, l.2568-2569). v1's 66-164 pc came from a different mass/orbit set-up and is dropped.
+- The Gaussian fit's answer depends on contrast when the velocity distribution has wings (referee A sims:
+  0.208 vs 0.221 for core 0.20 + 10% at 0.50), so "same answer from both estimators" is not the right test.
+
+### v2 plan
+
+P0 (new, first, diagnostic for existing products). Build a clean far field (F1) and rerun the approved PM-only DR4
+   estimator in rings 6-9 with it; also the EDR3 production estimator in rings 6-9 into an isolated directory.
+   Report the shift per ring in sigma_stat. Nothing stored is overwritten. If shifts exceed 1 sigma_stat, the user
+   decides what happens to the existing products before anything else.
+
+F1 Far field (replaces the 1.6-2.0 deg template as default). Server-side table from all_source_astrometry, annulus
+   3.0-4.5 deg (beyond r_J present = 1.95 deg by > 1 deg), Q_DR4 + G < 20.5 + 6p applied on the server, needed columns
+   only (estimate ~1.4 M rows, ~280 MB; EXPLAIN and size before running; one download). Bipolar sector mask along the
+   tail track (PA and width from the oCen_stream track, fixed before use), applied identically wherever a template is
+   built. Full-azimuth averaging cancels linear Galactic gradients; the second-order term is tested by F-T2.
+   Variant: CMD sidebands at the ring's own radius (field stars off the cluster sequence), reported only.
+
+S  Selection (velocity-blind, frozen in E0; D1 recommendation = hard window, likelihood-CMD dropped to a later variant):
+   S1 error ceiling: absolute 0.091 mas/yr in every ring beyond 2400" (= current clamp; G <~ 19.2); variant 0.13.
+   S2 parallax: one-sided foreground cut, plx - bias > plx_c + 3 k sigma_plx removed (effective only at G < 19).
+   S3 CMD: wide window around the cluster sequence defined WITHOUT PM: background-subtracted CMD (0.45-0.67 deg minus
+      the area-scaled F1 CMD), per-star dereddening from a dust map (SFD/SF11 if available locally; else the
+      sector-median DR4 ebv), width set to contain >= 99% of the background-subtracted sequence at every G.
+   The same S1-S3 apply to the ring and the template.
+
+E  Estimator: PM mixture as now (dispersion_2d untouched; new function) plus f_c(r) = f0 (r/r_med)^alpha within a ring.
+   Estimand: sigma of the Gaussian core; the bias relative to the velocity second moment is measured by injections
+   with realistic wings and reported, not corrected.
+
+V  Validation (gates use 3-sigma criteria on the gate statistic plus a chi^2 across rings):
+   V1 Field fidelity out of radius: build F from 3.75-4.5 deg, predict 3.0-3.75 deg and 2.0-3.0 deg (from the 2 deg
+      cone where available); in every ring, PM control windows at the same offset from the field centroid as the
+      cluster (selection/periphery_density.py): predicted vs observed counts, chi^2.
+   V2 Injections (full pipeline, >= 500 realisations per candidate ring): cluster stars use real photometry and
+      parallaxes of members from rings not used to build S3; velocities from (a) Gaussian, (b) Gaussian + 10% wing,
+      (c) the no-DM N-body velocity distribution, (d) a binary population; per-star PM errors scaled by k in
+      {1.0, 1.1, 1.15} while the fit uses raw errors; template resampled. Gates: bias, pull s.d., 68% coverage.
+   V3 Bright/faint G split in every ring (pass/fail: 3-sigma per ring, chi^2 across rings); k_PM(G) measured from
+      inner-member PM and parallax pulls and reported.
+   V4 Nested comparison rings 1-9 against the PM-only profile with F1: |Delta - Delta_pred| (Delta_pred from V2 run
+      through both pipelines), template resampled in the bootstrap.
+   V5 PPC per ring (R, T residual histograms; parallax and CMD residuals of the selected sample).
+   V6 VB21 and RV checks as v1 T8. V7 T9 (no-DM N-body) downgraded to a qualitative null.
+
+Rings: candidates 2400-3000, 3000-3700, 3700-4500, 4500-5500" (round-1 excess with CMD+parallax: ~1000, ~430, ~160,
+   ~50 stars). A ring is admitted only if V2 passes and the injection sigma_stat <= 0.03 mas/yr; otherwise merged or
+   dropped. Rings beyond 0.95 deg (r_J at pericentre; ~45 Myr after pericentre, crossing time at 100 pc ~16 Myr)
+   carry an out-of-equilibrium flag.
+
+Blinding (fixes the leaks): freeze.json records S1-S3, F1 (incl. mask), ring edges, admitted rings, the template-choice
+   rule (F1 unless V1 fails, then the pre-registered fallback CMD-sideband template) and the wiring rule (D2) before
+   any real sigma beyond 2400" is computed; the guard sits inside the fitting function for any edge > 2400". The PM-window
+   counts used for contrast forecasts are counts only; no dispersion is computed before the freeze.
+
+Dropped from v1: [M/H] as a diagnostic beyond G 18.5; the CMD likelihood dimension as baseline; the 1.6-2.0 deg
+   template; Jacobi 66-164 pc; T1 field-fraction gate.
+
+Decisions for the user: D1 hard CMD window (recommended) vs likelihood term; D2 rings beyond 0.95 deg reported only
+   (recommended) or wired; D3 server-side F1 annulus (~280 MB download); D4 what to do with existing products if P0
+   finds shifts > 1 sigma_stat.
+
+## v1 (for the record)
 Parent plan: docs/PLAN_2026-12-03_dr4_members.md (v2, approved). This plan extends its step 4 (estimator) and step 6
 (field) and adds rings beyond 2400". Every EDR3 product and the approved DR4 PM-only profile stay intact.
 
