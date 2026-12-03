@@ -1,8 +1,70 @@
 # Plan (for adversarial review): V2 stage-2 injections for the DR4 outer rings
 
-Status: v2 after adversarial round 1 (docs/reviews/adversary_dr4_inj_round1_20261203.md). v1 kept below.
+Status: v3 after adversarial round 2 (docs/reviews/adversary_dr4_inj_round2_20261203.md). v2 and v1 kept below.
+
+## v3
+
+### Correction withdrawn; production consequence
+- [V] Referee A (round 2) is right: the field must be counted in ABSOLUTE PM at the ring's cluster locus (the frame
+  dispersion_2d scores the field in). Template stars within the 0.091 ceiling inside 1 mas/yr of the absolute locus
+  (-3.23, -6.73): b > b_c 74/19,311 = 0.00383, b < b_c 42/31,474 = 0.00133, ratio 2.8 +- 0.5 (same in all four outer
+  rings). The v2 "correction" (ratio 1.09, residual frame) is withdrawn.
+- The tail mask leaves the template 38 % high-b; variant-A rings are ~50 % high-b. Template fraction at the locus 0.00228
+  vs 0.00257 for a 50/50 mix: the production template under-predicts the field at the cluster PM by ~13 % in the
+  all-azimuth rings (e.g. 4500-5500": 14.4 -> ~16.3 field stars in |dmu| < 1). Off-tail (M) and tail (T) rings have
+  their own b mixes.
+
+### Preconditions (before any stage-2 run)
+  P1 b-reweighted template (the v3 "F(mu|b)", approved in the parent plan, not yet built): template stars weighted so
+     their db distribution matches each ring's; requires an optional weight column in field_density_2d (tooling).
+     Real rings refitted as a NEW variant (existing products kept, D4); compared with the current fits.
+  P2 dispersion_2d returns the asymmetric interval (lo, hi) (tooling; no model change).
+  P3 injection code: absolute-PM frame fix; RANDOM disjoint template halves (not spatial); donors = 1500-2400" members
+     (|dmu| < 0.6) with the 0.091 ceiling, positions drawn from the real ring, covariance from G-matched donors rotated
+     to the new PA; production depth term injected and fitted.
+  P4 N-body (results/nbody/A_nodm/orbit/snap_today.npz): shift particles so centre and core (r < 5 pc) velocity equal
+     the observed 6D, project each particle at its own distance with the pipeline's Sun position/velocity, pass through
+     load_members unchanged; draw Nc per ring without replacement (579/255/134/67 available vs 393/166/90/46);
+     state: one snapshot, equal-mass particles, no rotation, one orbit.
+
+### Cases (fits at ~2 s; ~14,100 fits ~ 7.8 core-h ~ 1 h on 8 cores)
+  B0  baseline (P3), truth = real fit, 4 rings x 500
+  G   truth sigma = 0.10, 0.14, 0.25 (R = T), rings 2400-4500", paired seeds, 3 x 3 x 300
+  N   no-DM N-body (P4), 4 rings x 500. PRIMARY statistic: posterior predictive -- fraction of realisations with
+      recovered sigma >= observed, per ring and component. Secondary truths: (a) estimator on noiseless particles with
+      no field; (b) MAD s.d.; (c) MAD s.d. of particles with Jacobi energy (McMillan17, present position) < E_crit.
+  F_b held-out 2.0-3.0 deg field, b-matched IN ABSOLUTE PM, fitted with the production (P1) template, 3 x 500
+  NF  N + F_b (end-to-end null), 3 x 500
+  C   n = 10, 20 extra stars at the cluster PM with sd 0.6 mas/yr, paired, 3 x 2 x 300
+  TB  template bootstrap refits of the REAL rings (template-noise covariance across rings), 4 x 200
+  AN  analytic K (k(G) bracket; k = 1.3), D (z ~ N(0, 50 pc)), S (delta = 0.05, 0.10), binaries; one confirming run each
+      (3 x 3 x 200)
+  Ring 4500-5500" is pre-registered as reported only (sigma_stat >= 0.03): B0 and N only.
+  K, D, S, F+- and C2 binaries are no longer injection cases beyond the confirming runs.
+
+### Gates and what they mean
+  Admission of a ring (2400-4500"): B0, F_b and NF all with |bias| < 0.3 sigma_stat (bias error quoted), upper CI of
+    pull s.d. <= 1.1, asymmetric 68 % coverage >= 0.63. Fail -> ring reported only, or errors inflated by the measured
+    factor ONLY with user approval.
+  G: recovered-vs-true slope < 1 by > 2 sigma, or bias at 0.10 > 0.3 sigma_stat -> the outer profile cannot tell a falling
+    truth from a flat one; those rings are not used against models.
+  C: n_0.3 (extra stars per 0.3 sigma_stat shift) must exceed the field-model uncertainty at the locus (from F_b and the
+    P1 vs current comparison); otherwise the ring is dropped (no systematic floor without approval).
+  N: all-particle vs E < E_crit truths differing by > sigma_stat -> the ring is a non-equilibrium tracer (D2 flag).
+  PM k(G): measured from the G dependence of fitted sigma in rings 4-8 (sigma_obs^2(G) = sigma^2 + (k^2-1)<e^2>(G));
+    degenerate with partial equipartition (stated); analytic table reported, k not applied without approval.
+
+### Not answered by this plan (user decision)
+  Nothing here discriminates DM from no-DM: N tests only whether no-DM reproduces the profile (referee B: the projected
+  no-DM snapshot gives ~0.2 mas/yr in these rings with most particles above E_crit at r_J = 185 pc). Options: (a) DM mock
+  (tidally truncated DF with halo) through the same pipeline; (b) the B_dm run with an iterated start point (compute);
+  (c) power statement: the sigma difference per ring detectable at the achieved sigma_stat (cheap).
+
+---
 
 ## v2
+
+Status: v2 after adversarial round 1.
 
 ### Round-1 findings accepted (verified by the lead author where marked [V])
 - [V] Frame bug in stage 1: injected field residuals were taken relative to the systemic PM at the TEMPLATE star and
@@ -22,8 +84,8 @@ Status: v2 after adversarial round 1 (docs/reviews/adversary_dr4_inj_round1_2026
 - Tail streaming: inject a mean-motion offset in the tail sectors.
 - Binaries dropped: analytic bound (f_b ~ 2 %, Wragg+2024 https://arxiv.org/abs/2411.05680; Raghavan+2010 periods
   https://arxiv.org/abs/1007.0414; 66-month averaging) gives a bias ~1e-4 mas/yr (referee B estimate).
-### Round-1 claims corrected
-- [V] Referee A's b-half field counts (23.3 vs 9.0 in |dmu|<1 at 4500-5500") overstate the latitude effect on the field
+### Round-1 claims corrected (WITHDRAWN in v3: wrong frame)
+- Referee A's b-half field counts (23.3 vs 9.0 in |dmu|<1 at 4500-5500") overstate the latitude effect on the field
   SHAPE: among template stars inside the 0.091 ceiling the |dmu|<1 fraction is 0.00274 (b > b_c, n 19,311) vs 0.00251
   (b < b_c, n 31,474), ratio 1.09 +- 0.18. The template split itself is asymmetric ([V] 67,923 vs 113,723), so a b-matched
   held-out field remains a case.
