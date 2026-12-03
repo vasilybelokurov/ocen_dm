@@ -109,7 +109,7 @@ def main() -> int:
     r4 = np.asarray(far4["r_deg"], float)
     variants = {"D_far": q & (r4 >= 3.0), "D_far_m": q & (r4 >= 3.0) & tail_mask(far4), "D_2to3": q & (r4 < 3.0)}
     for k, m in variants.items():
-        tt = dr4_template_table(far4[m], mu4)
+        tt = dr4_template_table(far4[m], mu4, r_range=(2.0, 4.5))
         tabs[k] = measure_rings(s4, keep4, DEFAULT_EDGES, tmpl_fn(tt, 0.0), depth4)
         info[f"{k}_n_template"] = len(tt)
         print(k, "template", len(tt), flush=True)

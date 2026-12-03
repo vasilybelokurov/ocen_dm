@@ -50,12 +50,13 @@ def unique_matches(nb: Table) -> dict[int, int]:
     return dict(zip(d3[ok].tolist(), d4[ok].tolist()))
 
 
-def dr4_template_table(agis: Table, mu_sys: tuple[float, float]) -> Table:
-    """DR4 AGIS field in the production template annulus and cuts (field_template.build_product)."""
+def dr4_template_table(agis: Table, mu_sys: tuple[float, float],
+                       r_range: tuple[float, float] = (R_INNER_DEG, R_OUTER_DEG)) -> Table:
+    """DR4 AGIS field in an annulus (default: the production template annulus) with the production cuts."""
     r_deg = np.asarray(agis["r_deg"], float)
     g = np.asarray(agis["phot_g_mean_mag"], float)
     pme = 0.5 * (np.asarray(agis["pmra_error"], float) + np.asarray(agis["pmdec_error"], float))
-    keep = ((r_deg > R_INNER_DEG) & (r_deg < R_OUTER_DEG) & np.isfinite(g) & (g < 20.5)
+    keep = ((r_deg > r_range[0]) & (r_deg < r_range[1]) & np.isfinite(g) & (g < 20.5)
             & (np.asarray(agis["ruwe"], float) < 1.4) & (np.asarray(agis["astrometric_excess_noise"], float) < 1.0)
             & (pme < 1.5))
     t = agis[keep]
