@@ -109,6 +109,7 @@ DATASET_STYLE = {
     "muse":      {"color": SERIES_EXTRA, "marker": "s", "label": "MUSE, line of sight"},
     "gaia_dr2":  {"color": INK, "marker": "P", "label": "Gaia DR2 (published)"},
     "gaia_edr3": {"color": SERIES[0], "marker": "D", "label": "Gaia EDR3 (our measurement)"},
+    "gaia_dr4": {"color": SERIES[0], "marker": "^", "label": "Gaia DR4 (our measurement)"},
     "pristine":  {"color": SERIES[2], "marker": "v", "label": "Pristine periphery"},
     "spectro":   {"color": INK_SECONDARY, "marker": "*", "label": "periphery spectroscopy"},
 }
@@ -124,6 +125,8 @@ DATASET_KEY_MAP = {
     "gaia_edr3_ours": ("gaia_edr3", "combined"),
     "gaia_edr3_ours_radial": ("gaia_edr3", "radial"),
     "gaia_edr3_ours_tangential": ("gaia_edr3", "tangential"),
+    "gaia_dr4_ours_radial": ("gaia_dr4", "radial"),
+    "gaia_dr4_ours_tangential": ("gaia_dr4", "tangential"),
     "hst_pm_radial_ours": ("hst", "radial"),
     "hst_pm_tangential_ours": ("hst", "tangential"),
 }

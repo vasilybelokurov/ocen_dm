@@ -127,12 +127,22 @@ def surface_density(lum, xp, yp):
     return np.sum(surf[:, None]*np.exp(-0.5*(xp[None, :]**2+(yp[None, :]/q[:, None])**2)/sig[:, None]**2), axis=0)
 
 
+def rotation_tag() -> str:
+    """'' for the EDR3-based rotation field (default), '_dr4' when OCEN_GAIA_RELEASE=dr4 (fit_rotation_field --gaia dr4)."""
+    import os
+    rel = os.environ.get("OCEN_GAIA_RELEASE", "edr3").lower()
+    if rel not in ("edr3", "dr4"):
+        raise ValueError(f"OCEN_GAIA_RELEASE must be edr3 or dr4, not {rel!r}")
+    return "" if rel == "edr3" else "_dr4"
+
+
 class MeanField:
     """Projected mean velocity (v_x', v_y', v_z) [km/s] from the fitted rotation field, in the (x', y') frame."""
     def __init__(self, scale=1.0, params=None):
-        """params: a rotation-field parameter vector (nodes, incl, pa, vsys); default the fit's MAP."""
+        """params: a rotation-field parameter vector (nodes, incl, pa, vsys); default the fit's MAP.
+        The field is the EDR3-based fit unless OCEN_GAIA_RELEASE=dr4 (then the DR4-based one, 2026-12-03)."""
         import fit_rotation_field as F
-        rot = json.loads((ROOT/"results/rotation/rotation_field_cylindrical_20261113.json").read_text())
+        rot = json.loads((ROOT/f"results/rotation/rotation_field_cylindrical_20261113{rotation_tag()}.json").read_text())
         p = np.array(rot["map"] if params is None else params); nn = len(F.NODES)
         mlos, vt, vr = F.Field("cylindrical").project(scale*p[:nn], p[-3])
         self.F = F

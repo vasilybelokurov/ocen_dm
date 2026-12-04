@@ -84,14 +84,50 @@ def _current_gaia_nodes(data):
     return KinematicData(tuple(out))
 
 
+def _gaia_release(gaia):
+    import os
+    rel = (gaia or os.environ.get("OCEN_GAIA_RELEASE", "edr3")).lower()
+    if rel not in ("edr3", "dr4"):
+        raise ValueError(f"gaia release must be edr3 or dr4, not {rel!r}")
+    os.environ["OCEN_GAIA_RELEASE"] = rel          # MeanField (rotation field) and worker processes follow
+    return rel
+
+
+def _gaia_product(rel):
+    """The Gaia product behind the Gaia profiles: EDR3 (9 rings) or DR4 restricted to the same 300-2400" range."""
+    if rel == "dr4":
+        from ocen_dm.kinematics.outer_gaia_dr4 import load_dr4_profile
+        g = load_dr4_profile()
+        return g[np.asarray(g["r_upper"], float) <= 2400.0 + 1e-6]
+    from ocen_dm.kinematics.outer_gaia import load_edr3_profile
+    return load_edr3_profile()
+
+
+def _swap_to_dr4(data):
+    """Replace the snapshot's EDR3 Gaia profiles by the DR4 ones (same kinds, same 300-2400" rings, raw errors,
+    published rotation as loaded; the streaming terms and errors are recomputed by _corrected_data anyway)."""
+    from ocen_dm.kinematics.likelihood import load_profile
+    out = []
+    for p in data.profiles:
+        if p.instrument == "GaiaEDR3":
+            p = load_profile("gaia_dr4_ours_radial" if p.kind == "pmr" else "gaia_dr4_ours_tangential")
+        out.append(p)
+    return KinematicData(tuple(out))
+
+
 class Setup:
-    def __init__(self, nang=31, nlos=150, per_bin=None, run="jeans_K1_turnover_counts_c", models=None):
-        """per_bin: max stars per HST/MUSE bin (None = all stars; 2026-11-13 redo uses all).
+    def __init__(self, nang=31, nlos=150, per_bin=None, run="jeans_K1_turnover_counts_c", models=None, gaia=None):
+        """gaia: 'edr3' (default) or 'dr4' (default from env OCEN_GAIA_RELEASE). 'dr4' swaps the Gaia profiles for the
+        adopted DR4 ones (300-2400") and uses the DR4-based rotation field (2026-12-03).
+        per_bin: max stars per HST/MUSE bin (None = all stars; 2026-11-13 redo uses all).
         run: production run whose family (parameters, priors) and data are used (K1, or the NFW run for a halo).
         models: (jeans, D, qobs, qrem) -> (lum, pot, mbh); default jam_mock_rotation_test.jam_models."""
         per_bin = 10**9 if per_bin is None else per_bin
+        self.gaia = _gaia_release(gaia)
         self.pb0 = problem_for(load_run_metadata(ROOT/"results/fits"/run))
         self.pb0.data = _current_gaia_nodes(self.pb0.data)
+        if self.gaia == "dr4":
+            self.pb0.data = _swap_to_dr4(self.pb0.data)
         self.fam = self.pb0.family
         self.x_map, _, _ = map_point(run, self.fam)
         self.models = J.jam_models if models is None else models
@@ -158,12 +194,11 @@ class Setup:
         """
         from ocen_dm.kinematics.hst_profile import load_hst_product
         from ocen_dm.kinematics.likelihood import streaming_error_on_sigma
-        from ocen_dm.kinematics.outer_gaia import load_edr3_profile
         mf = J.MeanField(1.0)
-        chain = np.load(ROOT/"results/rotation/rotation_field_cylindrical_chain_20261113.npy")
+        chain = np.load(ROOT/f"results/rotation/rotation_field_cylindrical_chain_20261113{J.rotation_tag()}.npy")
         draws = chain[np.random.default_rng(7).choice(len(chain), ndraw, replace=False)]
         mfs = [J.MeanField(1.0, params=d) for d in draws]
-        prod, g = load_hst_product(), load_edr3_profile()
+        prod, g = load_hst_product(), _gaia_product(self.gaia)
         import fit_rotation_field as F
         jeans, D, _ = self.fam.build(dict(zip(self.fam.names, self.x_map)))
         lum_ref = self.models(jeans, D, F.QPROJ, F.QPROJ)[0]
@@ -172,7 +207,7 @@ class Setup:
             xp, yp, _, nd = self.pts[p.name]
             w = J.weights(lum_ref, xp, yp, nd)
             vbar, m2 = self._ring_terms(p, mf, w)
-            gaia = p.instrument == "GaiaEDR3"
+            gaia = p.instrument in ("GaiaEDR3", "GaiaDR4")
             dv = np.std([(lambda t: t[0] if gaia else np.sqrt(t[1]))(self._ring_terms(p, m, w)) for m in mfs], axis=0)
             if gaia:
                 st2 = vbar**2

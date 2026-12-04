@@ -20,8 +20,10 @@ Data.
 Model ring averages: azimuthal average of the projected mean tangential PM at the ring's median radius.
 Fit: maximum likelihood (Nelder-Mead / Powell from several starts), then emcee for uncertainties.
 
-Usage: PYTHONPATH=src python bin/fit_rotation_field.py [--steps N] [--law cylindrical|spherical]
-Output: results/rotation/rotation_field_<law>_20261113.json, plots/rotation_field_<law>_20261113.png
+--gaia dr4 (2026-12-03): the outer PM rings from the adopted Gaia DR4 profile (outer_gaia_dr4.load_dr4_profile),
+rings with r_upper <= 2400" (the EDR3 range, like-for-like); outputs get the suffix _dr4. Default edr3 is unchanged.
+Usage: PYTHONPATH=src python bin/fit_rotation_field.py [--steps N] [--law cylindrical|spherical] [--gaia edr3|dr4]
+Output: results/rotation/rotation_field_<law>_20261113[_dr4].json (+ _chain .npy)
 """
 from __future__ import annotations
 
@@ -114,7 +116,7 @@ def vcurve(vnodes, r):
     return np.where(r > NODES[-1], vnodes[-1], out)
 
 
-def load_data():
+def load_data(gaia="edr3"):
     hst = Table.read(raw_dir()/"omegacat_vi_kinematics"/"catalog_and_selections.fits")
     sel = np.asarray(hst["selection_hq_los"], bool) & np.isfinite(np.asarray(hst["vlos"], float)) \
         & np.isfinite(np.asarray(hst["vlos_err"], float))
@@ -125,8 +127,12 @@ def load_data():
     disp = Table.read(processed_dir()/"kinematics"/"omegacat_vi_los_dispersion.ecsv")
     R = np.hypot(x, y)
     sig = np.interp(R, np.asarray(disp["r_median"], float), np.asarray(disp["sigma_los"], float))
-    from ocen_dm.kinematics.outer_gaia import load_edr3_profile
-    g = load_edr3_profile()
+    if gaia == "dr4":
+        from ocen_dm.kinematics.outer_gaia_dr4 import load_dr4_profile
+        g = load_dr4_profile(); g = g[np.asarray(g["r_upper"], float) <= 2400.0 + 1e-6]
+    else:
+        from ocen_dm.kinematics.outer_gaia import load_edr3_profile
+        g = load_edr3_profile()
     gerr = np.asarray(g["sigma_pmt"])/np.sqrt(np.maximum((1-np.asarray(g["f_field"]))*np.asarray(g["n_stars"]), 1))
     return dict(x=x, y=y, v=v, var=sig**2+e**2, R=R,
                 pm_r=np.r_[T10[:, 0], np.asarray(g["r_median"], float)],
@@ -176,8 +182,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--law", default="cylindrical", choices=("cylindrical", "spherical"))
+    ap.add_argument("--gaia", default="edr3", choices=("edr3", "dr4"))
     args = ap.parse_args()
-    data = load_data()
+    data = load_data(args.gaia)
+    sfx = "" if args.gaia == "edr3" else "_dr4"
     pb = Problem(data, Field(args.law))
     print(f"MUSE stars {len(data['v'])}; PM rings {len(data['pm_r'])}")
     t0 = time.perf_counter(); pb.lnpost(np.r_[2, 4, 7, 6, 3, 1, 45, 103, 233]); print(f"{time.perf_counter()-t0:.3f} s/call")
@@ -205,7 +213,7 @@ def main():
     vl, ring, ringr = pb.model(pbest)
     chi2_pm = float(np.sum((data["pm_v"]-ring)**2/data["pm_e"]**2))
     resid = (data["v"]-vl)/np.sqrt(data["var"])
-    out = dict(law=args.law, q_proj=QPROJ, nodes_arcsec=NODES.tolist(), names=NAMES,
+    out = dict(law=args.law, gaia=args.gaia, q_proj=QPROJ, nodes_arcsec=NODES.tolist(), names=NAMES,
                ml=best.x.tolist(), ml_lnpost=float(-best.fun), map=pbest.tolist(),
                p16=q[0].tolist(), p50=q[1].tolist(), p84=q[2].tolist(), autocorr=tau,
                acceptance=float(np.mean(sampler.acceptance_fraction)), n_muse=int(len(data["v"])),
@@ -213,8 +221,8 @@ def main():
                pm_r=data["pm_r"].tolist(), pm_v=data["pm_v"].tolist(), pm_e=data["pm_e"].tolist(),
                pm_model=ring.tolist(), pm_model_radial=ringr.tolist())
     (ROOT/"results/rotation").mkdir(parents=True, exist_ok=True)
-    np.save(ROOT/f"results/rotation/rotation_field_{args.law}_chain_20261113.npy", chain)
-    (ROOT/f"results/rotation/rotation_field_{args.law}_20261113.json").write_text(json.dumps(out, indent=1))
+    np.save(ROOT/f"results/rotation/rotation_field_{args.law}_chain_20261113{sfx}.npy", chain)
+    (ROOT/f"results/rotation/rotation_field_{args.law}_20261113{sfx}.json").write_text(json.dumps(out, indent=1))
     for n, a, b, c in zip(NAMES, *q):
         print(f"{n:6s} {b:8.3f}  [{a:8.3f}, {c:8.3f}]")
     print(f"chi2 PM rings {chi2_pm:.1f}/{len(ring)}; MUSE normalised residual rms {np.std(resid):.3f}; "

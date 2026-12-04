@@ -356,6 +356,50 @@ def _edr3_ours_component(component: str, error_model: str = "raw",
         streaming2=v ** 2, r_nodes=_radial_nodes_from(t))
 
 
+def _dr4_ours_component(component: str, rotation: str = "published", r_max_arcsec: float | None = 2400.0,
+                        error_model: str = "raw") -> BinnedProfile:
+    """Our Gaia DR4 measurement (adopted profile, JOURNAL 2026-12-03), one component.
+
+    Same construction as :func:`_edr3_ours_component`: raw catalogue errors, rotation removed either with the
+    published curve (``"published"``, default, as EDR3) or our own per-ring mean motion (``"ours"``).
+    ``r_max_arcsec``: rings with r_upper <= r_max enter. Default 2400" = the EDR3 range (like-for-like); ``None``
+    takes all 13 rings to 5500" (the four beyond 2400" lie partly beyond 0.95 deg, flagged by decision D2, and the
+    last has injection-calibrated errors ~20 % low). There is no eta error model for DR4.
+    """
+    from .outer_gaia_dr4 import load_dr4_profile
+    if error_model != "raw":
+        raise ValueError("DR4 has no eta error model; error_model must be 'raw'")
+    if rotation not in ("published", "ours"):
+        raise ValueError("rotation must be 'published' or 'ours'")
+    t = load_dr4_profile()
+    if r_max_arcsec is not None:
+        t = t[np.asarray(t["r_upper"], float) <= r_max_arcsec + 1e-6]
+    col = "sigma_pmr" if component == "pmr" else "sigma_pmt"
+    value = np.asarray(t[col], float); err = np.asarray(t[col + "_err"], float)
+    r = np.asarray(t["r_median"], float)
+    if rotation == "published":
+        v = pm_rotation_curve(r) if component == "pmt" else np.zeros_like(r)
+        v_err = pm_rotation_error(r) if component == "pmt" else np.zeros_like(r)
+    else:
+        v = np.abs(np.asarray(t["mean_pmr" if component == "pmr" else "mean_pmt"], float))
+        v_err = value / np.sqrt(np.maximum(
+            (1.0 - np.asarray(t["f_field"], float)) * np.asarray(t["n_stars"], float), 1.0))
+    err = np.hypot(err, streaming_error_on_sigma(value, v, v_err))
+    other = "gaia_dr4_ours_tangential" if component == "pmr" else "gaia_dr4_ours_radial"
+    return BinnedProfile(
+        name="gaia_dr4_ours_radial" if component == "pmr" else "gaia_dr4_ours_tangential",
+        kind=component, r=r, r_lower=np.asarray(t["r_lower"], float),
+        r_upper=np.asarray(t["r_upper"], float), value=value, err_lo=err, err_hi=err,
+        instrument="GaiaDR4",
+        shares_stars_with=(other, *_GAIA_EDR3_KEYS),
+        note=f"our DR4 measurement, one component; errors=raw, rotation={rotation}, r_max={r_max_arcsec}",
+        streaming2=v ** 2, r_nodes=_radial_nodes_from(t))
+
+
+#: every EDR3/DR2 Gaia dataset: DR4 measures largely the same stars, never combine
+_GAIA_EDR3_KEYS = ("gaia_edr3_ours", "gaia_edr3_ours_radial", "gaia_edr3_ours_tangential", "gaia_edr3_pm", "gaia_dr2_pm")
+
+
 DATASETS: dict[str, Any] = {
     "hst_pm_radial": lambda: _omegacat("pm_radial", "sigma_pmr", "pmr", ("hst_pm_tangential", "hst_pm_combined")),
     "hst_pm_tangential": lambda: _omegacat("pm_tangential", "sigma_pmt", "pmt", ("hst_pm_radial", "hst_pm_combined")),
@@ -368,6 +412,8 @@ DATASETS: dict[str, Any] = {
     "gaia_edr3_ours_tangential": lambda **kw: _edr3_ours_component("pmt", **kw),
     "hst_pm_radial_ours": lambda: _hst_ours("pmr"),
     "hst_pm_tangential_ours": lambda: _hst_ours("pmt"),
+    "gaia_dr4_ours_radial": lambda **kw: _dr4_ours_component("pmr", **kw),
+    "gaia_dr4_ours_tangential": lambda **kw: _dr4_ours_component("pmt", **kw),
 }
 
 #: combinations that would count the same stars twice
@@ -380,7 +426,8 @@ _FORBIDDEN_TOGETHER = (("hst_pm_combined", "hst_pm_radial"), ("hst_pm_combined",
                        ("hst_pm_radial", "hst_pm_radial_ours"),
                        ("hst_pm_tangential", "hst_pm_tangential_ours"),
                        ("hst_pm_combined", "hst_pm_radial_ours"),
-                       ("hst_pm_combined", "hst_pm_tangential_ours"))
+                       ("hst_pm_combined", "hst_pm_tangential_ours"),
+                       *((d, e) for d in ("gaia_dr4_ours_radial", "gaia_dr4_ours_tangential") for e in _GAIA_EDR3_KEYS))
 
 
 def load_profile(name: str, **kwargs: Any) -> BinnedProfile:

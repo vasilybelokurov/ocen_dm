@@ -188,9 +188,12 @@ def data_for(summary: dict, *, run_dir: Path | None = None):
     opts = summary.get("dataset_options", {})
     gaia = {"error_model": opts.get("gaia_errors", "raw"),
             "rotation": opts.get("gaia_rotation", "published")}
+    r4 = opts.get("gaia_dr4_r_max", 2400.0)
+    dr4 = {**gaia, "r_max_arcsec": None if r4 <= 0 else r4}
     data = KinematicData.load(list(summary["datasets"]),
                              gaia_edr3_pm={"r_min_arcsec": opts.get("gaia_r_min", 300.0)},
-                             gaia_edr3_ours_radial=gaia, gaia_edr3_ours_tangential=gaia)
+                             gaia_edr3_ours_radial=gaia, gaia_edr3_ours_tangential=gaia,
+                             gaia_dr4_ours_radial=dr4, gaia_dr4_ours_tangential=dr4)
     if prov.get("kind") != "mock":
         return data, prov
     gen = _family_for({"family": prov["generating_family"],

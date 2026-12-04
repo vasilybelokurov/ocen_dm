@@ -29,10 +29,14 @@ from astropy.table import Table
 from .outer_gaia import R_NODES, _radial_nodes
 from .outer_profile import MemberSample, dispersion_2d
 
-__all__ = ["RingFitError", "RingSpec", "measure_rings", "SIGMA_MAX", "INJECTION"]
+__all__ = ["RingFitError", "RingSpec", "measure_rings", "SIGMA_MAX", "INJECTION", "PRODUCT_DR4",
+           "build_dr4_profile", "load_dr4_profile"]
 
 #: marker that a call fits injected (synthetic) stars; only injection code passes it (plan v3 blinding, N7)
 INJECTION = object()
+
+#: the adopted DR4 profile as a likelihood product, same schema as outer_gaia.PRODUCT (EDR3)
+PRODUCT_DR4 = "ocen_pm_dispersion_dr4_ours"
 
 #: the production default upper bound on a cluster dispersion (mas/yr), dispersion_2d(sigma_max=1.2)
 SIGMA_MAX = 1.2
@@ -123,3 +127,36 @@ def measure_rings(sample: MemberSample, keep: np.ndarray, edges: np.ndarray,
         "r_lower", "r_median", "r_upper", "n_stars", "sigma_pm", "sigma_pm_err",
         "sigma_pmr", "sigma_pmr_err", "sigma_pmt", "sigma_pmt_err", "mean_pmr", "mean_pmt", "streaming2",
         "f_field", "n_cluster", "median_g", "median_err", "n_template", *[f"r_node{i}" for i in range(R_NODES)]))
+
+
+def build_dr4_profile(source=None):
+    """Write the adopted DR4 profile (results/dr4/profile_dr4.ecsv, bin/dr4/adopt_profile.py) as the likelihood
+    product ``data/processed/kinematics/ocen_pm_dispersion_dr4_ours.ecsv``.
+
+    Same columns as the EDR3 product where they exist (sigma_pm*, mean_pm*, streaming2, f_field, n_stars,
+    median_g, r_node0-7: membership-weighted, as EDR3 since 2026-11-16); raw catalogue errors only (no eta variant).
+    Extra columns: beyond_0p95deg (rings beyond 0.95 deg, flagged by user decision D2) and inj_err_low (4500-5500":
+    injection pull s.d. ~1.2-1.3, errors ~20 % low). Nothing is dropped here; loaders choose the radial range.
+    """
+    from datetime import datetime, timezone
+    from pathlib import Path
+    from ..paths import processed_dir, project_root
+    src = Path(source) if source else project_root() / "results" / "dr4" / "profile_dr4.ecsv"
+    t = Table.read(src)
+    t.meta.update({"product": PRODUCT_DR4, "source_table": str(src.relative_to(project_root())) if src.is_relative_to(project_root()) else src.name,
+                   "built_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                   "error_model": "raw (catalogue errors); no eta variant",
+                   "note": "Adopted 2026-12-03 (JOURNAL). streaming2 = (mean_pmr^2 + mean_pmt^2)/2."})
+    out = processed_dir() / "kinematics" / f"{PRODUCT_DR4}.ecsv"
+    t.write(out, format="ascii.ecsv", overwrite=True)
+    return out
+
+
+def load_dr4_profile(path=None) -> Table:
+    """The DR4 likelihood product; built from the adopted profile on first use."""
+    from ..paths import processed_dir
+    from pathlib import Path
+    path = Path(path) if path else processed_dir() / "kinematics" / f"{PRODUCT_DR4}.ecsv"
+    if not path.exists():
+        return Table.read(build_dr4_profile())
+    return Table.read(path)

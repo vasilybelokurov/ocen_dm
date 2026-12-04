@@ -53,7 +53,9 @@ MGE_SIGMA_RANGE_ARCSEC = (10.5, 3000.0)
 #: the same radius (measured on the oMEGACat catalogue, 2026-09-17). Gaia scales
 #: absorb the crowding systematics seen in the overlap with HST.
 NUISANCE_INSTRUMENTS = ("MUSE", "GaiaDR2", "GaiaEDR3")
-NUISANCE_RANGE = {"MUSE": (0.85, 1.15), "GaiaDR2": (0.7, 1.3), "GaiaEDR3": (0.7, 1.3)}
+#: GaiaDR4 is NOT a default nuisance (adding it would add a parameter to every family); its range is defined for
+#: explicit use, instruments=(..., "GaiaDR4"), same as EDR3 (2026-12-03)
+NUISANCE_RANGE = {"MUSE": (0.85, 1.15), "GaiaDR2": (0.7, 1.3), "GaiaEDR3": (0.7, 1.3), "GaiaDR4": (0.7, 1.3)}
 PROFILE_GRID_PC = np.geomspace(0.1, 500.0, 60)
 #: settings of the sampled-centre option (``centre_sigma_arcsec``): CentreGeometry speed options
 #: and the log-grid size of the tabulated model moments. Accuracy against the full star sets and

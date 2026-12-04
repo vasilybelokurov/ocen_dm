@@ -250,9 +250,12 @@ def cmd_fit(args: argparse.Namespace) -> int:
     else:
         datasets = args.datasets.split(",")
     gaia_opts = {"error_model": args.gaia_errors, "rotation": args.gaia_rotation}
+    dr4_opts = {"error_model": args.gaia_errors, "rotation": args.gaia_rotation,
+                "r_max_arcsec": None if args.gaia_dr4_r_max <= 0 else args.gaia_dr4_r_max}
     data = KinematicData.load(
         datasets, gaia_edr3_pm={"r_min_arcsec": args.gaia_r_min},
-        gaia_edr3_ours_radial=gaia_opts, gaia_edr3_ours_tangential=gaia_opts)
+        gaia_edr3_ours_radial=gaia_opts, gaia_edr3_ours_tangential=gaia_opts,
+        gaia_dr4_ours_radial=dr4_opts, gaia_dr4_ours_tangential=dr4_opts)
     kw = dict(tracer=args.tracer, backend=args.backend)
     kw["anisotropy_profile"] = getattr(args, "anisotropy_profile", "monotonic")
     if kw["anisotropy_profile"] == "turnover" and (
@@ -324,6 +327,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
                          dataset_options={"gaia_errors": args.gaia_errors,
                                           "gaia_rotation": args.gaia_rotation,
                                           "gaia_r_min": args.gaia_r_min,
+                                          "gaia_dr4_r_max": args.gaia_dr4_r_max,
                                           "tracer": family.tracer, "backend": family.backend,
                                           "preset": preset.name if preset else None,
                                           "isotropic": family.constant_beta and family.fixed.get("beta_0") == 0.0,
@@ -480,6 +484,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="rotation removed from the Gaia bins: the published curve with its "
                           "percentiles (default), or the mean our own mixture fits")
     fit.add_argument("--gaia-r-min", type=float, default=300.0, help="inner cut for the Gaia EDR3 profile, arcsec")
+    fit.add_argument("--gaia-dr4-r-max", type=float, default=2400.0,
+                     help="outer edge for the gaia_dr4_ours_* datasets, arcsec (default 2400 = EDR3 range; 0 = all 13 "
+                          "rings to 5500, the outer four flagged beyond 0.95 deg)")
     fit.add_argument("--backend", default="jeans", choices=["jeans", "jam", "agama"],
                      help="dynamical engine: our spherical Jeans solver (default), JamPy, or an AGAMA Cuddeford-Osipkov-Merritt DF")
     fit.add_argument("--n-live", type=int, default=400)

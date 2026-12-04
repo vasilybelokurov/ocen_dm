@@ -413,6 +413,8 @@ def _xs(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
+    ap.add_argument("--gaia", choices=("edr3", "dr4"), default="edr3",
+                    help="Gaia profiles + rotation field: EDR3 (default) or the adopted DR4 (300-2400\", 2026-12-03)")
     ap.add_argument("--family", choices=sorted(RUNS), required=True)
     ap.add_argument("--qobs", type=float, default=None, help="fix q' (default: free)")
     ap.add_argument("--inc", type=float, default=44.0)
@@ -457,6 +459,8 @@ def main():
     ap.add_argument("--de-atol", type=float, default=0.02, help="DE stops when the population's -lnpost s.d. < this")
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()
+    import os
+    os.environ["OCEN_GAIA_RELEASE"] = a.gaia          # Setup, the rotation field and the worker processes follow
     args = dict(vars(a))
     t0 = time.perf_counter()
     from concurrent.futures import ProcessPoolExecutor
@@ -469,7 +473,7 @@ def main():
         + (f"_qmatch_rem{a.q_rem}" + (f"_i{a.inc:g}" if a.inc != 44 else "") if a.qmatched else "") \
         + (f"_qhyb{a.qhybrid:g}_rem{a.q_rem}" + (f"_i{a.inc:g}" if a.inc != 44 else "") if a.qhybrid is not None else "") \
         + (("_bspline" + (f"{len(a.bnodes)}" if a.bnodes else "") + (f"_in{a.binner:g}" if a.binner else ""))
-           if a.beta == "spline" else "")+(f"_{a.label}" if a.label else "")
+           if a.beta == "spline" else "")+("_dr4" if a.gaia == "dr4" else "")+(f"_{a.label}" if a.label else "")
     path = ROOT/f"results/rotation/jamfit_{P.tag}_{a.family}{suffix}.json"
     if path.exists() and not a.overwrite:
         sys.exit(f"{path.name} exists; use --label or --overwrite")

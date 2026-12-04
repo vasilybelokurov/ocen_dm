@@ -23,18 +23,18 @@ def main():
     S = Setup(per_bin=None)
     import fit_rotation_field as F
     from ocen_dm.kinematics.hst_profile import load_hst_product
-    from ocen_dm.kinematics.outer_gaia import load_edr3_profile
-    chain = np.load(ROOT/"results/rotation/rotation_field_cylindrical_chain_20261113.npy")
+    from tune_jam_to_data import _gaia_product
+    chain = np.load(ROOT/f"results/rotation/rotation_field_cylindrical_chain_20261113{J.rotation_tag()}.npy")
     draws = chain[np.random.default_rng(11).choice(len(chain), a.ndraw, replace=False)]
     mf0, mfs = J.MeanField(1.0), [J.MeanField(1.0, params=d) for d in draws]
     jeans, D, _ = S.fam.build(dict(zip(S.fam.names, S.x_map)))
     lum_ref = S.models(jeans, D, F.QPROJ, F.QPROJ)[0]
-    prod, g = load_hst_product(), load_edr3_profile()
+    prod, g = load_hst_product(), _gaia_product(S.gaia)
     out = {}
     for p, pd in zip(S.pb0.data.profiles, S.data.profiles):
         xp, yp, _, nd = S.pts[p.name]
         w = J.weights(lum_ref, xp, yp, nd)
-        gaia = p.instrument == "GaiaEDR3"
+        gaia = p.instrument in ("GaiaEDR3", "GaiaDR4")
         st = lambda t: t[0]**2 if gaia else t[1]
         st0 = st(S._ring_terms(p, mf0, w))
         stm = np.array([st(S._ring_terms(p, m, w)) for m in mfs])

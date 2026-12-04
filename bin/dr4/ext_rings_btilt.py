@@ -78,7 +78,7 @@ def main() -> int:
     # ---- assumption check: locus fraction vs db (template within the outer-ring ceiling), absolute PM
     absa = np.asarray(tmpl["mu_a"]) + np.asarray(tmpl["sys_a"]); absd = np.asarray(tmpl["mu_d"]) + np.asarray(tmpl["sys_d"])
     inn = np.asarray(tmpl["pm_error"]) <= 0.091
-    win = np.hypot(absa - (-3.232), absd - (-6.730)) < 1.0
+    win = np.hypot(absa - mu[0], absd - mu[1]) < 1.0       # mu = DR4 systemic PM (rings_ext.json)
     db = np.asarray(tmpl["db"]); bins = np.arange(-4.5, 4.51, 1.0); bc = 0.5 * (bins[1:] + bins[:-1])
     n_all = np.histogram(db[inn], bins)[0]; n_w = np.histogram(db[inn & win], bins)[0]
     frac = n_w / np.maximum(n_all, 1); ferr = np.sqrt(np.maximum(n_w, 1)) / np.maximum(n_all, 1)
