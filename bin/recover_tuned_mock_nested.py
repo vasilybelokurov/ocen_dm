@@ -82,7 +82,7 @@ def main():
     S = Setup(per_bin=None if args.per_bin == 0 else args.per_bin)   # corrected errors and streaming terms
     if args.truth == "real":                  # the real data with the corrected HST rotation terms (no mock)
         mdata = S.data
-        prov = {"kind": "real", "rotation": "results/rotation/rotation_field_cylindrical_20261113.json (MAP) for HST, "
+        prov = {"kind": "real", "rotation": f"results/rotation/rotation_field_cylindrical_20261113{__import__('jam_mock_rotation_test').rotation_tag()}.json (MAP) for HST, "
                 "MUSE and Gaia, errors with the field-chain spread (tune_jam_to_data.Setup._corrected_data)",
                 "per_bin": args.per_bin, "script": "bin/recover_tuned_mock_nested.py --truth real"}
     else:
@@ -92,6 +92,11 @@ def main():
                 "noise": "none", "script": "bin/recover_tuned_mock_nested.py"}
     prod = ROOT/"results/fits"/FAMILIES[args.family]
     cfg = family_config(problem_for(load_run_metadata(prod)).family)
+    from dataclasses import asdict as _asdict
+    from tune_jam_to_data import tracer_override
+    _m = _asdict(tracer_override(family_from_config(cfg).mge_fit))        # OCEN_TRACER switch (default unchanged)
+    cfg["mge_fit"] = {k: (np.asarray(v, float).tolist() if k in ("sigmas_arcsec", "fractions") else v) for k, v in _m.items()}
+    prov["tracer"] = __import__("os").environ.get("OCEN_TRACER", "counts_c")
     if args.anisotropy == "spline":
         cfg = spline_config(cfg, args.inner_node)
         prov["anisotropy"] = "spline (anisotropy.SPLINE_NODES_ARCSEC)" + (

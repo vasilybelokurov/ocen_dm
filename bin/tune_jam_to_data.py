@@ -84,6 +84,23 @@ def _current_gaia_nodes(data):
     return KinematicData(tuple(out))
 
 
+def tracer_override(mge_fit):
+    """Count tracer switch (2026-12-04): env OCEN_TRACER = 'counts_c' (default: the run's own tracer, unchanged) or
+    'cenv' (data/processed/kinematics/tracer_mge_counts_cenv.json: production counts + an outer envelope constrained by
+    the DR4 off-tail members 2400-4500", bin/fit_count_tracer_mge_env.py). Returns the MGEFit to use."""
+    import os
+    tag = os.environ.get("OCEN_TRACER", "counts_c").lower()
+    if tag == "counts_c":
+        return mge_fit
+    if tag != "cenv":
+        raise ValueError(f"OCEN_TRACER must be counts_c or cenv, not {tag!r}")
+    from ocen_dm.light_model import MGEFit
+    from ocen_dm.paths import processed_dir
+    t = json.loads((processed_dir()/"kinematics"/"tracer_mge_counts_cenv.json").read_text())
+    return MGEFit(np.array(t["sigmas_arcsec"], float), np.array(t["fractions"], float), t["rms_mag"],
+                  t["max_abs_resid_mag"], t["n_grid"])
+
+
 def _gaia_release(gaia):
     import os
     rel = (gaia or os.environ.get("OCEN_GAIA_RELEASE", "edr3")).lower()
@@ -129,6 +146,7 @@ class Setup:
         if self.gaia == "dr4":
             self.pb0.data = _swap_to_dr4(self.pb0.data)
         self.fam = self.pb0.family
+        self.fam.mge_fit = tracer_override(self.fam.mge_fit)   # OCEN_TRACER switch; default unchanged
         self.x_map, _, _ = map_point(run, self.fam)
         self.models = J.jam_models if models is None else models
         self.nang, self.nlos = nang, nlos
