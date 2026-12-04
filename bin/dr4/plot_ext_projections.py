@@ -72,7 +72,7 @@ def main(variant: str = "A") -> int:
 
     rng = np.random.default_rng(3)
     n = len(rings)
-    fig, ax = plt.subplots(n, 5, figsize=(21, 3.1 * n))
+    fig, ax = plt.subplots(n, 5, figsize=(21, 3.1 * n), squeeze=False)
     bins = np.arange(-6, 6.01, 0.2); bc = 0.5 * (bins[1:] + bins[:-1]); bw = bins[1] - bins[0]
     for i, row in enumerate(rings):
         lo, hi = row["r_lower"], row["r_upper"]
@@ -134,7 +134,7 @@ def main(variant: str = "A") -> int:
         a.set_title("|dmu| (all stars)", fontsize=9); a.legend(fontsize=6)
     for j, lab in enumerate(("dmu_a* [mas/yr]", "mu_R [mas/yr]", "mu_R [mas/yr]", "mu_T [mas/yr]", "|dmu| [mas/yr]")):
         ax[-1, j].set_xlabel(lab)
-    fig.suptitle(f"DR4 rings, variant {variant} ({ {'A': 'all azimuths', 'M': 'off-tail', 'T': 'tail sectors'}[variant] }), "
+    fig.suptitle(f"DR4 rings, variant {variant} ({ {'A': 'all azimuths', 'M': 'off-tail', 'T': 'tail sectors'}[variant[0]] }), "
                  "S2+S3 + error ceiling; PMs relative to the local systemic PM", fontsize=12)
     fig.tight_layout(rect=(0, 0, 1, 0.99))
     fig.savefig(project_root() / "plots" / f"dr4_ext_projections_{variant}.png", dpi=80)
