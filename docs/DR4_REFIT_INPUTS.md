@@ -34,6 +34,14 @@ Defaults stay EDR3 everywhere: no existing run or script changes behaviour.
 2. **Rotation field** refitted with the DR4 rings replacing the EDR3 rings (same model, same 1500 emcee steps).
 3. **Instrument scale**: `GaiaDR4` is not a default nuisance (adding it would change every family); its range (0.7-1.3, as EDR3) applies only if passed explicitly in `instruments=`.
 4. **380-460" ring kept as is** (user decision 2026-12-03) despite the G-split sigma_T difference (3.1 sigma).
+5. **300-380" ring kept as is; refit adds one variant without it** (2026-12-04). Its sigma_T (0.503+-0.027) sits above
+   HST (341" bin 0.465+-0.027: 1.05 sigma; HST slope extrapolated to 361": ~2 sigma); sigma_R slightly low, so the 1D
+   overlap test passed by cancellation. Reviewed by Fable and Codex (docs/reviews/*dr4_ring1_20261204.md): statistically
+   compatible on its own. The excess sits in the 49 stars at 300-340" (the 144 at 340-380" agree with HST). Error-scale
+   test (bin/dr4/ring_error_scale_test.py, plots/dr4_ring_error_scale.png): k > 1 in the inner rings but also in the
+   control rings, with the affected component changing from ring to ring; even k = 2 for every star moves ring-1 sigma_T only
+   0.502 -> 0.494, so underestimated errors cannot explain the excess. Errors not changed (no inflation).
+   Note: EDR3 and DR4 ring 1 are nearly disjoint samples (16 of 193 DR4 stars in the 50-star EDR3 ring).
 
 ## Not redone with DR4 (unchanged inputs)
 
