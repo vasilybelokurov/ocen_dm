@@ -4,12 +4,15 @@ spherical Jeans (UltraNest ML, results/fits/recover_real_{K1,NFW}_spline_in2[_dr
 (results/rotation/jamfit_real_{K1,NFW}_lsq_qhyb600_remstars_bspline6_in2[_dr4]_nw.json).
 Spherical ML predictions are recomputed from ml_x.npy with the run's own problem (report.problem_for). Pulls use the
 profile errors as stored in each run's data (err_hi).
+--cenv: compare the DR4 fits with the production count tracer (_dr4) against the same fits with the outer-envelope
+tracer (OCEN_TRACER=cenv; spherical *_spline_in2_dr4_cenv, JAM *_in2_dr4_nw_cenv); output plots/dr4_refit_gaia_cenv.png.
 Output: plots/dr4_refit_gaia.png; per-ring pulls printed.
-Usage: PYTHONPATH=src python bin/dr4/plot_refit_gaia.py
+Usage: PYTHONPATH=src python bin/dr4/plot_refit_gaia.py [--cenv]
 """
 from __future__ import annotations
 
 import json
+import sys
 
 import matplotlib
 matplotlib.use("Agg")
@@ -32,16 +35,20 @@ def spherical(fam, tag):
 
 
 def jam(fam, tag):
-    j = json.loads((R / "results" / "rotation" / f"jamfit_real_{fam}_lsq_qhyb600_remstars_bspline6_in2{tag}_nw.json").read_text())
+    base, _, extra = tag.partition("_cenv")                                  # cenv label sits after _nw
+    j = json.loads((R / "results" / "rotation" / f"jamfit_real_{fam}_lsq_qhyb600_remstars_bspline6_in2{base}_nw{'_cenv' if _ else ''}.json").read_text())
     return j["data_values"], j["pred"]
 
 
 def main() -> int:
+    cenv = "--cenv" in sys.argv
+    runs = ((("_dr4", "dr4", "C3", 0.985, "DR4, count tracer"), ("_dr4_cenv", "dr4", "C2", 1.015, "DR4, tracer + envelope"))
+            if cenv else (("", "edr3", "C0", 0.985, "EDR3"), ("_dr4", "dr4", "C3", 1.015, "DR4")))
     fig, ax = plt.subplots(4, 4, figsize=(17, 12), gridspec_kw={"height_ratios": [3, 1.3, 3, 1.3]}, sharex=True)
     for col, (eng, fam) in enumerate((("spherical", "K1"), ("spherical", "NFW"), ("JAM", "K1"), ("JAM", "NFW"))):
         for row, comp in enumerate(("radial", "tangential")):
             a, b = ax[2 * row, col], ax[2 * row + 1, col]
-            for tag, rel, c, off in (("", "edr3", "C0", 0.985), ("_dr4", "dr4", "C3", 1.015)):
+            for k, (tag, rel, c, off, lab) in enumerate(runs):
                 key = f"gaia_{rel}_ours_{comp}"
                 if eng == "spherical":
                     data, pred = spherical(fam, tag)
@@ -51,11 +58,11 @@ def main() -> int:
                     p = load_profile(key); v = np.asarray(dv[key]); e = np.asarray(p.err_hi)
                 m = np.asarray(pred[key]); r = np.asarray(p.r)
                 pull = (v - m) / e
-                lab = "EDR3" if rel == "edr3" else "DR4"
-                a.errorbar(r * off, v, e, fmt="o" if rel == "edr3" else "^", color=c, ms=4, label=f"{lab} data")
+                mk = "o" if k == 0 else "^"
+                a.errorbar(r * off, v, e, fmt=mk, color=c, ms=4, label=f"{lab} data")
                 a.plot(r, m, "-", color=c, lw=1, label=f"{lab} best model (chi2 {np.sum(pull**2):.1f}/9)")
-                b.plot(r * off, pull, "o" if rel == "edr3" else "^", color=c, ms=4)
-                print(f"{eng:9s} {fam:3s} {comp:10s} {lab:4s} pulls {np.round(pull, 1)}  chi2 {np.sum(pull**2):.1f}")
+                b.plot(r * off, pull, mk, color=c, ms=4)
+                print(f"{eng:9s} {fam:3s} {comp:10s} {lab:22s} pulls {np.round(pull, 1)}  chi2 {np.sum(pull**2):.1f}")
             a.set_title(f"{eng} {fam}: Gaia {comp}", fontsize=10); a.legend(fontsize=7)
             b.axhline(0, color="0.5", lw=0.8); b.axhspan(-2, 2, color="0.9")
             b.set_ylabel("(data-model)/err", fontsize=8)
@@ -65,8 +72,9 @@ def main() -> int:
         a.set_xscale("log")
     for a in ax[-1]:
         a.set_xlabel("R [arcsec]")
-    fig.suptitle("DR4 vs EDR3 refits (same models and settings): Gaia rings, data, best model and pulls", fontsize=12)
-    fig.tight_layout(); fig.savefig(R / "plots" / "dr4_refit_gaia.png", dpi=105)
+    fig.suptitle(("DR4 refits: production count tracer vs tracer with outer envelope" if cenv else
+                  "DR4 vs EDR3 refits (same models and settings)") + ": Gaia rings, data, best model and pulls", fontsize=12)
+    fig.tight_layout(); fig.savefig(R / "plots" / ("dr4_refit_gaia_cenv.png" if cenv else "dr4_refit_gaia.png"), dpi=105)
     return 0
 
 
