@@ -42,6 +42,15 @@ Defaults stay EDR3 everywhere: no existing run or script changes behaviour.
    control rings, with the affected component changing from ring to ring; even k = 2 for every star moves ring-1 sigma_T only
    0.502 -> 0.494, so underestimated errors cannot explain the excess. Errors not changed (no inflation).
    Note: EDR3 and DR4 ring 1 are nearly disjoint samples (16 of 193 DR4 stars in the 50-star EDR3 ring).
+6. **Count tracer with an outer envelope: available, not yet adopted** (2026-12-04). The production tracer is fitted to
+   counts that stop at 2400" and falls off beyond ~2000"; the no-DM N-body shows this lowers the Jeans sigma_R at 2119"
+   by 0.021 mas/yr (bin/dr4/nbody_jeans_check.py). `bin/fit_count_tracer_mge_env.py` refits it with the same counts plus
+   the shape of the DR4 off-tail member counts at 2400-4500" (`tracer_mge_counts_cenv.json`); select it with
+   `OCEN_TRACER=cenv` (default `counts_c` = unchanged). DR4 refits with it (plots/dr4_refit_gaia_cenv.png): total chi2
+   down by ~30 in all four fits (spherical 197 -> 165, JAM 156 -> 129); ring-9 pull 6.1 -> 2.6; the NFW gain vanishes.
+   Not fixed: the sigma_R wiggle at 669-1307" (pulls +3.8, -5.1; not localised on the sky, errors not underestimated).
+   Still to do before adopting: refit the rotation field with this tracer; the envelope under-predicts members at
+   5500-7000" (0.8 vs 14.7).
 
 ## Not redone with DR4 (unchanged inputs)
 
