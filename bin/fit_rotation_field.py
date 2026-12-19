@@ -22,8 +22,15 @@ Fit: maximum likelihood (Nelder-Mead / Powell from several starts), then emcee f
 
 --gaia dr4 (2026-12-03): the outer PM rings from the adopted Gaia DR4 profile (outer_gaia_dr4.load_dr4_profile),
 rings with r_upper <= 2400" (the EDR3 range, like-for-like); outputs get the suffix _dr4. Default edr3 is unchanged.
+--inner cf|cf2 (2026-12-19): the inner PM rings (Table 10, itself from a Gaia crowded-field product) are replaced by
+Gaia DR4 CF rings, 0-300" in 30" rings, G < 18.5, UNcorrected (bin/dr4/cf_inner_rotation_rings.py), with a free additive
+CF offset d_cf (km/s; CF |mean_T| = model + d_cf): one offset (cf) or two, for 0-150" and 150-300" (cf2). Flat prior
+[-3, 3] km/s. The CF-AGIS bias does not transfer from matched to unmatched CF stars (JOURNAL 2026-12-19), so CF fixes the
+shape of the inner curve and the amplitude comes from MUSE and the outer Gaia rings (rotation -> 0 at R -> 0 also pins
+d_cf). Outputs get the suffix _cfin / _cfin2. Default (t10) unchanged.
 Usage: PYTHONPATH=src python bin/fit_rotation_field.py [--steps N] [--law cylindrical|spherical] [--gaia edr3|dr4]
-Output: results/rotation/rotation_field_<law>_20261113[_dr4].json (+ _chain .npy)
+       [--inner t10|cf|cf2] [--ml-only]
+Output: results/rotation/rotation_field_<law>_20261113[_dr4][_cfin|_cfin2].json (+ _chain .npy)
 """
 from __future__ import annotations
 
@@ -116,7 +123,7 @@ def vcurve(vnodes, r):
     return np.where(r > NODES[-1], vnodes[-1], out)
 
 
-def load_data(gaia="edr3"):
+def load_data(gaia="edr3", inner="t10"):
     hst = Table.read(raw_dir()/"omegacat_vi_kinematics"/"catalog_and_selections.fits")
     sel = np.asarray(hst["selection_hq_los"], bool) & np.isfinite(np.asarray(hst["vlos"], float)) \
         & np.isfinite(np.asarray(hst["vlos_err"], float))
@@ -134,21 +141,41 @@ def load_data(gaia="edr3"):
         from ocen_dm.kinematics.outer_gaia import load_edr3_profile
         g = load_edr3_profile()
     gerr = np.asarray(g["sigma_pmt"])/np.sqrt(np.maximum((1-np.asarray(g["f_field"]))*np.asarray(g["n_stars"]), 1))
+    if inner == "t10":
+        ir, iv, ie, isrc = T10[:, 0], T10[:, 1], T10[:, 2], np.zeros(len(T10))
+    else:
+        cfr = json.loads((ROOT/"results/dr4/cf/cf_inner_rotation_rings.json").read_text())["rings"]
+        ir = np.array([c["r_median"] for c in cfr]); iv = -np.array([c["mean_pmt"] for c in cfr])
+        ie = np.array([c["mean_pmt_err"] for c in cfr])
+        # pm_src 2: CF ring sharing offset d_cf (cf) or d_cf_in (cf2, r_upper <= 150"); 3: d_cf_out (cf2, 150-300")
+        isrc = np.where((inner == "cf2") & (np.array([c["r_upper"] for c in cfr]) > 150.0), 3., 2.)
+        keep = np.asarray(g["r_median"], float) > 300.0   # outer Gaia rings start where CF stops
+        g, gerr = g[keep], gerr[keep]
     return dict(x=x, y=y, v=v, var=sig**2+e**2, R=R,
-                pm_r=np.r_[T10[:, 0], np.asarray(g["r_median"], float)],
-                pm_v=np.r_[T10[:, 1], np.abs(np.asarray(g["mean_pmt"], float))]*KMS,
-                pm_e=np.r_[T10[:, 2], gerr]*KMS,
-                pm_src=np.r_[np.zeros(len(T10)), np.ones(len(g))])
+                pm_r=np.r_[ir, np.asarray(g["r_median"], float)],
+                pm_v=np.r_[iv, np.abs(np.asarray(g["mean_pmt"], float))]*KMS,
+                pm_e=np.r_[ie, gerr]*KMS,
+                pm_src=np.r_[isrc, np.ones(len(g))])
 
 
 class Problem:
-    def __init__(self, data, field):
-        self.d, self.f = data, field
-        self.lo = np.r_[np.zeros(len(NODES)), 20., 60., 200.]
-        self.hi = np.r_[np.full(len(NODES), 20.), 89., 150., 260.]
+    def __init__(self, data, field, n_off=0):
+        self.d, self.f, self.n_off = data, field, n_off
+        self.lo = np.r_[np.zeros(len(NODES)), 20., 60., 200., np.full(n_off, -3.)]
+        self.hi = np.r_[np.full(len(NODES), 20.), 89., 150., 260., np.full(n_off, 3.)]
+
+    def offsets(self, p):
+        """Additive CF offset per PM ring (km/s); zero for non-CF rings."""
+        src = self.d["pm_src"]; o = np.zeros(len(src))
+        if self.n_off >= 1:
+            o[src == 2] = p[len(NODES)+3]
+        if self.n_off == 2:
+            o[src == 3] = p[len(NODES)+4]
+        return o
 
     def model(self, p):
-        vn, incl, pa, vsys = p[:len(NODES)], p[-3], p[-2], p[-1]
+        k = len(NODES)
+        vn, incl, pa, vsys = p[:k], p[k], p[k+1], p[k+2]
         out = self.f.project(vn, incl)
         if out is None:
             return None
@@ -164,7 +191,7 @@ class Problem:
         vl = RegularGridInterpolator((np.log(RP), phig), grid)(np.column_stack([np.log(rp), ph]))
         ring = np.interp(np.log(self.d["pm_r"]), np.log(RP), np.mean(vtan, axis=1))
         ringr = np.interp(np.log(self.d["pm_r"]), np.log(RP), np.mean(vrad, axis=1))
-        return vsys+vl, np.abs(ring), ringr
+        return vsys+vl, np.abs(ring)+self.offsets(p), ringr
 
     def lnpost(self, p):
         if np.any(p < self.lo) or np.any(p > self.hi):
@@ -183,21 +210,34 @@ def main():
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--law", default="cylindrical", choices=("cylindrical", "spherical"))
     ap.add_argument("--gaia", default="edr3", choices=("edr3", "dr4"))
+    ap.add_argument("--inner", default="t10", choices=("t10", "cf", "cf2"))
+    ap.add_argument("--ml-only", action="store_true", help="maximum likelihood only (no emcee, nothing saved)")
     args = ap.parse_args()
-    data = load_data(args.gaia)
-    sfx = "" if args.gaia == "edr3" else "_dr4"
-    pb = Problem(data, Field(args.law))
+    data = load_data(args.gaia, args.inner)
+    sfx = ("" if args.gaia == "edr3" else "_dr4") + {"t10": "", "cf": "_cfin", "cf2": "_cfin2"}[args.inner]
+    n_off = {"t10": 0, "cf": 1, "cf2": 2}[args.inner]
+    names = NAMES + {0: [], 1: ["d_cf"], 2: ["d_cf_in", "d_cf_out"]}[n_off]
+    pb = Problem(data, Field(args.law), n_off)
     print(f"MUSE stars {len(data['v'])}; PM rings {len(data['pm_r'])}")
-    t0 = time.perf_counter(); pb.lnpost(np.r_[2, 4, 7, 6, 3, 1, 45, 103, 233]); print(f"{time.perf_counter()-t0:.3f} s/call")
+    starts = [[2, 4, 7, 6, 3, 1, 45, 103, 233], [1, 3, 6, 7, 4, 1, 55, 100, 233], [2, 5, 7, 5, 2, .5, 38, 105, 233]]
+    starts = [s+[1.0]*n_off for s in starts]
+    t0 = time.perf_counter(); pb.lnpost(np.array(starts[0], float)); print(f"{time.perf_counter()-t0:.3f} s/call")
     best = None
-    for start in ([2, 4, 7, 6, 3, 1, 45, 103, 233], [1, 3, 6, 7, 4, 1, 55, 100, 233], [2, 5, 7, 5, 2, .5, 38, 105, 233]):
+    for start in starts:
         r = minimize(lambda p: -pb.lnpost(p), np.array(start, float), method="Powell",
                      options=dict(maxiter=20000, xtol=1e-4, ftol=1e-6))
-        print("start", start, "->", np.round(r.x, 3), -r.fun)
+        print("start", start, "->", np.round(r.x, 3), -r.fun, flush=True)
         if best is None or r.fun < best.fun:
             best = r
+    if args.ml_only:
+        vl, ring, _ = pb.model(best.x)
+        res = (data["pm_v"]-ring)/data["pm_e"]
+        for rr, src, d, m, z in zip(data["pm_r"], data["pm_src"], data["pm_v"], ring, res):
+            print(f"  ring {rr:7.1f} src {int(src)} data {d:6.3f} model {m:6.3f} pull {z:+.2f}")
+        print("ML:", dict(zip(names, np.round(best.x, 3))), f"chi2 PM {np.sum(res**2):.1f}/{len(res)}")
+        return
     import emcee
-    ndim, nw = len(NAMES), 32
+    ndim, nw = len(names), 32
     rng = np.random.default_rng(42)
     p0 = best.x+1e-3*rng.standard_normal((nw, ndim))*np.maximum(np.abs(best.x), 1)
     sampler = emcee.EnsembleSampler(nw, ndim, pb.lnpost)
@@ -213,7 +253,7 @@ def main():
     vl, ring, ringr = pb.model(pbest)
     chi2_pm = float(np.sum((data["pm_v"]-ring)**2/data["pm_e"]**2))
     resid = (data["v"]-vl)/np.sqrt(data["var"])
-    out = dict(law=args.law, gaia=args.gaia, q_proj=QPROJ, nodes_arcsec=NODES.tolist(), names=NAMES,
+    out = dict(law=args.law, gaia=args.gaia, inner=args.inner, q_proj=QPROJ, nodes_arcsec=NODES.tolist(), names=names,
                ml=best.x.tolist(), ml_lnpost=float(-best.fun), map=pbest.tolist(),
                p16=q[0].tolist(), p50=q[1].tolist(), p84=q[2].tolist(), autocorr=tau,
                acceptance=float(np.mean(sampler.acceptance_fraction)), n_muse=int(len(data["v"])),
@@ -223,7 +263,7 @@ def main():
     (ROOT/"results/rotation").mkdir(parents=True, exist_ok=True)
     np.save(ROOT/f"results/rotation/rotation_field_{args.law}_chain_20261113{sfx}.npy", chain)
     (ROOT/f"results/rotation/rotation_field_{args.law}_20261113{sfx}.json").write_text(json.dumps(out, indent=1))
-    for n, a, b, c in zip(NAMES, *q):
+    for n, a, b, c in zip(names, *q):
         print(f"{n:6s} {b:8.3f}  [{a:8.3f}, {c:8.3f}]")
     print(f"chi2 PM rings {chi2_pm:.1f}/{len(ring)}; MUSE normalised residual rms {np.std(resid):.3f}; "
           f"acceptance {out['acceptance']:.2f}; tau {None if tau is None else np.round(tau, 0).tolist()}")
