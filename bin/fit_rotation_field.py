@@ -28,6 +28,8 @@ CF offset d_cf (km/s; CF |mean_T| = model + d_cf): one offset (cf) or two, for 0
 [-3, 3] km/s. The CF-AGIS bias does not transfer from matched to unmatched CF stars (JOURNAL 2026-12-19), so CF fixes the
 shape of the inner curve and the amplitude comes from MUSE and the outer Gaia rings (rotation -> 0 at R -> 0 also pins
 d_cf). Outputs get the suffix _cfin / _cfin2. Default (t10) unchanged.
+--cf-star-avg (2026-12-19, Codex review): model CF ring values as the same weighted mean over the actual CF star positions
+as the data (cf_inner_rotation_stars.npz) instead of the uniform azimuthal mean at the ring's median radius; suffix _sa.
 Usage: PYTHONPATH=src python bin/fit_rotation_field.py [--steps N] [--law cylindrical|spherical] [--gaia edr3|dr4]
        [--inner t10|cf|cf2] [--ml-only]
 Output: results/rotation/rotation_field_<law>_20261113[_dr4][_cfin|_cfin2].json (+ _chain .npy)
@@ -123,7 +125,7 @@ def vcurve(vnodes, r):
     return np.where(r > NODES[-1], vnodes[-1], out)
 
 
-def load_data(gaia="edr3", inner="t10"):
+def load_data(gaia="edr3", inner="t10", star_avg=False):
     hst = Table.read(raw_dir()/"omegacat_vi_kinematics"/"catalog_and_selections.fits")
     sel = np.asarray(hst["selection_hq_los"], bool) & np.isfinite(np.asarray(hst["vlos"], float)) \
         & np.isfinite(np.asarray(hst["vlos_err"], float))
@@ -149,13 +151,19 @@ def load_data(gaia="edr3", inner="t10"):
         ie = np.array([c["mean_pmt_err"] for c in cfr])
         # pm_src 2: CF ring sharing offset d_cf (cf) or d_cf_in (cf2, r_upper <= 150"); 3: d_cf_out (cf2, 150-300")
         isrc = np.where((inner == "cf2") & (np.array([c["r_upper"] for c in cfr]) > 150.0), 3., 2.)
+        if star_avg:
+            st = np.load(ROOT/"results/dr4/cf/cf_inner_rotation_stars.npz")
+            cf_stars = dict(x=st["x"], y=st["y"], w=st["w"], ring=st["ring"], n=len(cfr))
         keep = np.asarray(g["r_median"], float) > 300.0   # outer Gaia rings start where CF stops
         g, gerr = g[keep], gerr[keep]
-    return dict(x=x, y=y, v=v, var=sig**2+e**2, R=R,
+    out = dict(x=x, y=y, v=v, var=sig**2+e**2, R=R,
                 pm_r=np.r_[ir, np.asarray(g["r_median"], float)],
                 pm_v=np.r_[iv, np.abs(np.asarray(g["mean_pmt"], float))]*KMS,
                 pm_e=np.r_[ie, gerr]*KMS,
                 pm_src=np.r_[isrc, np.ones(len(g))])
+    if inner != "t10" and star_avg:
+        out["cf_stars"] = cf_stars
+    return out
 
 
 class Problem:
@@ -190,6 +198,13 @@ class Problem:
         grid = np.c_[mlos, mlos[:, :1]]
         vl = RegularGridInterpolator((np.log(RP), phig), grid)(np.column_stack([np.log(rp), ph]))
         ring = np.interp(np.log(self.d["pm_r"]), np.log(RP), np.mean(vtan, axis=1))
+        if "cf_stars" in self.d:
+            st = self.d["cf_stars"]
+            sx = st["x"]*np.sin(a)+st["y"]*np.cos(a); sy = -st["x"]*np.cos(a)+st["y"]*np.sin(a)
+            srp = np.clip(np.hypot(sx, sy), RP[0], RP[-1]); sph = np.mod(np.arctan2(sy, sx), 2*np.pi)
+            vt = RegularGridInterpolator((np.log(RP), phig), np.c_[vtan, vtan[:, :1]])(np.column_stack([np.log(srp), sph]))
+            ring = ring.copy()
+            ring[:st["n"]] = np.bincount(st["ring"], st["w"]*vt, st["n"])/np.bincount(st["ring"], st["w"], st["n"])
         ringr = np.interp(np.log(self.d["pm_r"]), np.log(RP), np.mean(vrad, axis=1))
         return vsys+vl, np.abs(ring)+self.offsets(p), ringr
 
@@ -211,10 +226,12 @@ def main():
     ap.add_argument("--law", default="cylindrical", choices=("cylindrical", "spherical"))
     ap.add_argument("--gaia", default="edr3", choices=("edr3", "dr4"))
     ap.add_argument("--inner", default="t10", choices=("t10", "cf", "cf2"))
+    ap.add_argument("--cf-star-avg", action="store_true", help="model CF rings at the CF star positions (see docstring)")
     ap.add_argument("--ml-only", action="store_true", help="maximum likelihood only (no emcee, nothing saved)")
     args = ap.parse_args()
-    data = load_data(args.gaia, args.inner)
-    sfx = ("" if args.gaia == "edr3" else "_dr4") + {"t10": "", "cf": "_cfin", "cf2": "_cfin2"}[args.inner]
+    data = load_data(args.gaia, args.inner, args.cf_star_avg)
+    sfx = ("" if args.gaia == "edr3" else "_dr4") + {"t10": "", "cf": "_cfin", "cf2": "_cfin2"}[args.inner] \
+        + ("_sa" if args.cf_star_avg and args.inner != "t10" else "")
     n_off = {"t10": 0, "cf": 1, "cf2": 2}[args.inner]
     names = NAMES + {0: [], 1: ["d_cf"], 2: ["d_cf_in", "d_cf_out"]}[n_off]
     pb = Problem(data, Field(args.law), n_off)
