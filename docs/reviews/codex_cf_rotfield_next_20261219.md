@@ -1,0 +1,17 @@
+The premise needs correcting: “precise/noisy” splits on **total predicted scatter**, including intrinsic dispersion, rather than measurement error alone. Both halves retain all PM rings, so their optima need not bracket the full-sample optimum; this discrepancy does **not establish** optimiser failure. [V] (`bin/dr4/rc_muse_split.py:20–24`; `bin/fit_rotation_field.py:159–163`).
+
+**Fix optimisation and profile first; then sample.** [A] Use bounded trust-region least squares on the existing standardised residuals, with parameter scaling and a feasible inclination bound. The objective is already a fixed-variance sum of squares; current Powell selection never checks `success` or optimality (`bin/fit_rotation_field.py:211–220,239–248`). Require dispersed starts to agree within ΔlnL < 0.01, stable finite-difference steps, small projected gradients, and agreement with a second optimiser. Profile `d_cf` at 0.1–0.2 km/s spacing, sweeping both directions with independent restarts.
+
+MCMC is appropriate afterward, but **32×1500 is a budget, not convergence evidence**. Walkers currently start tightly around one optimum; autocorrelation estimates do not gate publication, and only flattened, thinned samples are saved (`bin/fit_rotation_field.py:257–282`). [V] Use independently initialised ensembles spanning profile solutions, inspect traces, and require stable autocorrelation estimates and adequate effective sample sizes. [A]
+
+**Do the matched/unmatched test, with limited expectations.** [A] Match magnitude, radius and PA within common support; bootstrap spatial blocks jointly. Saved calibration results contain **224 strict** calibrators, but **692 loose**, both bright (`results/dr4/cf/rc_inner_loose.json:23–31,65–73`). [V] This can detect selection dependence among bright stars; agreement cannot validate transfer to the faint population. Without an independent reference, unmatched CF differences also mix calibration and population effects. [A]
+
+**Keep Table 10 as the production baseline; use free-offset CF as sensitivity analysis.** [A] Neither raw CF’s similar inclination nor a fitted negative offset validates its absolute calibration. The reported calibrated-CF penalty remains conditional on an unchecked Powell profile (`JOURNAL.md:10833–10840`; `bin/dr4/rc_rotfield_offset_profile.py:7–14`). Table 10 itself comes from Gaia FPR minus HST, so retaining it does not provide independent immunity to crowded-field systematics (`bin/fit_rotation_field.py:16–17`). [V]
+
+Separately:
+
+1. **Verified versus assumed:** [V] Implementation, saved calibration counts and journal records were read; no analyses/tests were run and nothing changed. Numerical fit results remain reported results. “Estimator/law ruled out” is stronger than those limited comparisons support (`JOURNAL.md:10846–10849`). [A] Optimiser choice and production recommendation are judgments.
+
+2. **Strongest counterargument:** [A] A converged, broad posterior may be more informative immediately than refining point estimates; preserving Table 10 could preserve its own calibration bias.
+
+3. **Needed for confidence:** [A] Joint-fit recovery/coverage tests, projection-grid convergence, correlated ring uncertainties, distance/tracer sensitivity and calibration transfer. Inspected recovery tests exercise `rc.fit_boot`, not this joint fit (`tests/test_rc_common.py:29–45`). Preserve unflattened chains and unique run outputs: current filenames overwrite previous results (`bin/fit_rotation_field.py:281–282`). [V]
